@@ -1,0 +1,3174 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AalsterseDakwerkenApp</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Outfit:wght@600;700;800&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/0.383.0/umd/lucide.min.js"></script>
+
+<!-- FIREBASE COMPAT SDK (werkt als lokaal HTML-bestand, geen server nodig) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+
+<script>
+  // ─── VERVANG DEZE WAARDEN MET JE EIGEN FIREBASE CONFIG ───────────────────
+  const firebaseConfig = {
+    apiKey:            "JOUW_API_KEY",
+    authDomain:        "jouw-project.firebaseapp.com",
+    projectId:         "jouw-project-id",
+    storageBucket:     "jouw-project.appspot.com",
+    messagingSenderId: "123456789",
+    appId:             "1:123456789:web:abcdef"
+  };
+  // ─────────────────────────────────────────────────────────────────────────
+
+  const fbConfigured = firebaseConfig.apiKey !== "JOUW_API_KEY";
+
+  if (fbConfigured) {
+    firebase.initializeApp(firebaseConfig);
+  }
+
+  const db   = fbConfigured ? firebase.firestore() : null;
+  const auth = fbConfigured ? firebase.auth()      : null;
+
+  // Auth state — wacht altijd op DOM
+  document.addEventListener('DOMContentLoaded', () => {
+    if (auth) {
+      auth.onAuthStateChanged(user => {
+        if (user) {
+          document.getElementById('login-screen').style.display = 'none';
+          document.getElementById('app-shell').style.display    = 'flex';
+          document.getElementById('user-name').textContent = user.displayName || user.email;
+          document.getElementById('user-initials').textContent = (user.email || 'U')[0].toUpperCase();
+          loadAllData();
+        } else {
+          document.getElementById('login-screen').style.display = 'flex';
+          document.getElementById('app-shell').style.display    = 'none';
+        }
+      });
+    } else {
+      // Demo-modus: sla login over, toon app meteen
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('app-shell').style.display    = 'flex';
+    }
+  });
+
+  // Data laden
+  async function loadAllData() {
+    if (!db) return;
+    const cols = ['projecten','klanten','facturen','werkbonnen','voorraad','contentposts','advertenties'];
+    for (const c of cols) {
+      try {
+        const snap = await db.collection(c).orderBy('createdAt','desc').get();
+        const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (data.length) showNotif(data.length + ' ' + c + ' geladen');
+      } catch(e) { /* collectie nog leeg */ }
+    }
+  }
+
+  // Schrijven
+  window.fbAdd = async (col, data) => {
+    if (!db) return null;
+    const ref = await db.collection(col).add({ ...data, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    return ref.id;
+  };
+  window.fbUpdate = async (col, id, data) => { if (db) await db.collection(col).doc(id).update(data); };
+  window.fbDelete = async (col, id)       => { if (db) await db.collection(col).doc(id).delete(); };
+
+  // Login / logout
+  window.doLogin = async () => {
+    if (!auth) { showNotif('Demo: Firebase nog niet geconfigureerd'); return; }
+    const email = document.getElementById('login-email').value;
+    const pass  = document.getElementById('login-pass').value;
+    try {
+      await auth.signInWithEmailAndPassword(email, pass);
+    } catch(e) {
+      document.getElementById('login-error').textContent = 'Ongeldig e-mailadres of wachtwoord.';
+    }
+  };
+  window.doLogout = async () => { if (auth) await auth.signOut(); };
+</script>
+
+<style>
+:root {
+  --bg:       #080f1e;
+  --surf:     #0d1628;
+  --surf2:    #112035;
+  --border:   #1a2e4a;
+  --accent:   #3b82f6;
+  --accent2:  #60a5fa;
+  --accent3:  #93c5fd;
+  --text:     #e0eaf8;
+  --muted:    #5a7a9e;
+  --danger:   #f87171;
+  --success:  #34d399;
+  --info:     #7dd3fc;
+  --glow:     rgba(59,130,246,0.15);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; overflow:hidden; }
+body { font-family:'Plus Jakarta Sans',sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
+
+/* ── LOGIN ── */
+#login-screen {
+  display:flex; align-items:center; justify-content:center;
+  height:100vh;
+  background: radial-gradient(ellipse at 30% 40%, rgba(59,130,246,0.12) 0%, transparent 60%),
+              radial-gradient(ellipse at 70% 80%, rgba(96,165,250,0.08) 0%, transparent 50%),
+              var(--bg);
+}
+.login-box {
+  background:var(--surf); border:1px solid var(--border);
+  border-radius:20px; padding:48px 40px; width:380px;
+  box-shadow: 0 0 60px rgba(59,130,246,0.08);
+}
+.login-logo { font-family:'Outfit',sans-serif; font-size:24px; font-weight:800; color:var(--accent2); margin-bottom:6px; letter-spacing:-0.5px; line-height:1.2; }
+.login-sub  { color:var(--muted); font-size:13px; margin-bottom:32px; }
+.login-box label { display:block; font-size:12px; color:var(--muted); margin-bottom:5px; margin-top:14px; }
+.login-box input {
+  width:100%; background:var(--surf2); border:1px solid var(--border);
+  border-radius:10px; padding:11px 14px; color:var(--text);
+  font-family:'Plus Jakarta Sans',sans-serif; font-size:14px; outline:none; transition:border 0.15s;
+}
+.login-box input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(59,130,246,0.12); }
+.login-btn {
+  width:100%; margin-top:24px; padding:13px;
+  background: linear-gradient(135deg, var(--accent), #2563eb);
+  color:#fff; border:none;
+  border-radius:10px; font-family:'Outfit',sans-serif;
+  font-size:15px; font-weight:700; cursor:pointer;
+  transition:all 0.15s; letter-spacing:0.2px;
+  box-shadow: 0 4px 20px rgba(59,130,246,0.3);
+}
+.login-btn:hover { transform:translateY(-1px); box-shadow:0 6px 24px rgba(59,130,246,0.4); }
+#login-error { color:var(--danger); font-size:12px; margin-top:10px; text-align:center; }
+.firebase-note {
+  margin-top:20px; padding:12px 14px;
+  background:rgba(125,211,252,0.06); border:1px solid rgba(125,211,252,0.15);
+  border-radius:8px; font-size:11px; color:var(--info); line-height:1.6;
+}
+
+/* ── SHELL ── */
+#app-shell { display:none; height:100vh; flex-direction:row; overflow:hidden; }
+
+/* ── SIDEBAR ── */
+.sidebar {
+  width:224px; min-width:224px;
+  background: linear-gradient(180deg, #0a1628 0%, #0d1a30 100%);
+  border-right:1px solid var(--border);
+  display:flex; flex-direction:column; height:100vh; overflow-y:auto;
+}
+.logo { padding:20px 18px 16px; border-bottom:1px solid var(--border); }
+.logo-mark { font-family:'Outfit',sans-serif; font-weight:800; font-size:15px; color:var(--accent2); letter-spacing:-0.3px; line-height:1.25; }
+.logo-mark span { color:var(--text); }
+.logo-sub  { font-size:10px; color:var(--muted); margin-top:3px; letter-spacing:0.8px; text-transform:uppercase; }
+.nav-section { padding:14px 10px 6px; }
+.nav-label { font-size:10px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); padding:0 8px 8px; }
+.nav-item {
+  display:flex; align-items:center; gap:9px; padding:8px 10px;
+  border-radius:8px; cursor:pointer; color:var(--muted);
+  font-size:13px; font-weight:400; transition:all 0.13s; margin-bottom:1px;
+}
+.nav-item:hover { background:rgba(59,130,246,0.08); color:var(--accent3); }
+.nav-item.active { background:rgba(59,130,246,0.15); color:var(--accent2); font-weight:600; border-left:2px solid var(--accent); margin-left:0; padding-left:8px; }
+.nav-item svg { width:15px; height:15px; flex-shrink:0; }
+.sidebar-footer { margin-top:auto; padding:14px 16px; border-top:1px solid var(--border); }
+.user-row { display:flex; align-items:center; gap:10px; }
+.u-avatar {
+  width:32px; height:32px; border-radius:50%;
+  background: linear-gradient(135deg, var(--accent), #2563eb);
+  color:#fff; display:flex; align-items:center; justify-content:center;
+  font-weight:700; font-size:12px; flex-shrink:0;
+}
+.u-name { font-size:12px; color:var(--text); font-weight:500; }
+.u-role { font-size:10px; color:var(--muted); }
+.logout-btn {
+  margin-left:auto; background:none; border:none;
+  color:var(--muted); cursor:pointer; padding:4px;
+  display:flex; align-items:center;
+}
+.logout-btn:hover { color:var(--danger); }
+
+/* ── MAIN ── */
+.main { flex:1; display:flex; flex-direction:column; height:100vh; overflow:hidden; min-width:0; }
+.topbar {
+  padding:14px 28px; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between;
+  background:var(--surf); flex-shrink:0;
+}
+.page-title { font-family:'Outfit',sans-serif; font-size:19px; font-weight:700; letter-spacing:-0.3px; }
+.topbar-right { display:flex; gap:10px; align-items:center; }
+.search-box {
+  display:flex; align-items:center; gap:8px;
+  background:var(--surf2); border:1px solid var(--border);
+  border-radius:8px; padding:7px 12px; min-width:210px; transition:border 0.15s;
+}
+.search-box:focus-within { border-color:var(--accent); }
+.search-box svg { width:14px; height:14px; color:var(--muted); flex-shrink:0; }
+.search-box input { background:none; border:none; color:var(--text); font-size:13px; width:100%; outline:none; font-family:'Plus Jakarta Sans',sans-serif; }
+.search-box input::placeholder { color:var(--muted); }
+
+/* ── BUTTONS ── */
+.btn { padding:8px 16px; border-radius:8px; border:none; cursor:pointer; font-family:'Plus Jakarta Sans',sans-serif; font-size:13px; font-weight:600; transition:all 0.13s; display:inline-flex; align-items:center; gap:6px; }
+.btn svg { width:14px; height:14px; }
+.btn-primary { background:linear-gradient(135deg, var(--accent), #2563eb); color:#fff; box-shadow:0 2px 12px rgba(59,130,246,0.25); }
+.btn-primary:hover { transform:translateY(-1px); box-shadow:0 4px 18px rgba(59,130,246,0.35); }
+.btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
+.btn-ghost:hover { color:var(--accent2); border-color:var(--accent); background:rgba(59,130,246,0.06); }
+.btn-sm { padding:5px 11px; font-size:12px; }
+
+/* ── CONTENT ── */
+.content { flex:1; overflow-y:auto; padding:26px 28px; }
+.page { display:none; animation:fadeIn 0.18s ease; }
+.page.active { display:block; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+
+/* ── STATS ── */
+.stat-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:24px; }
+.stat-card { background:var(--surf); border:1px solid var(--border); border-radius:12px; padding:18px 20px; transition:border-color 0.15s; }
+.stat-card:hover { border-color:rgba(59,130,246,0.35); }
+.stat-label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px; display:flex; align-items:center; gap:6px; font-weight:600; }
+.stat-label svg { width:13px; height:13px; }
+.stat-value { font-family:'Outfit',sans-serif; font-size:26px; font-weight:700; line-height:1; letter-spacing:-0.5px; }
+.stat-delta { font-size:11px; margin-top:5px; font-weight:500; }
+.up   { color:var(--success); }
+.down { color:var(--danger); }
+.neutral { color:var(--muted); }
+
+/* ── CARDS ── */
+.card { background:var(--surf); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px; }
+.card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+.card-title { font-family:'Outfit',sans-serif; font-size:14px; font-weight:700; display:flex; align-items:center; gap:7px; letter-spacing:-0.2px; }
+.card-title svg { width:15px; height:15px; color:var(--accent2); }
+
+/* ── TABLE ── */
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; padding:9px 12px; font-size:10px; text-transform:uppercase; letter-spacing:0.5px; color:var(--muted); border-bottom:1px solid var(--border); font-weight:700; }
+td { padding:11px 12px; border-bottom:1px solid rgba(26,46,74,0.7); font-size:13px; vertical-align:middle; }
+tr:last-child td { border-bottom:none; }
+tr:hover td { background:rgba(59,130,246,0.03); }
+
+/* ── BADGES ── */
+.badge { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:20px; font-size:11px; font-weight:600; }
+.badge svg { width:10px; height:10px; }
+.b-orange { background:rgba(251,146,60,0.12); color:#fb923c; }
+.b-green  { background:rgba(52,211,153,0.12); color:var(--success); }
+.b-red    { background:rgba(248,113,113,0.12); color:var(--danger); }
+.b-blue   { background:rgba(59,130,246,0.14);  color:var(--accent2); }
+.b-gray   { background:rgba(90,122,158,0.12);  color:var(--muted); }
+.b-sky    { background:rgba(125,211,252,0.12); color:var(--info); }
+
+/* ── GRID ── */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.g3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:18px; }
+
+/* ── KANBAN ── */
+.kanban { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.kb-col { background:var(--surf2); border-radius:12px; padding:14px; border:1px solid var(--border); }
+.kb-col-head { font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; }
+.kb-card { background:var(--surf); border:1px solid var(--border); border-radius:10px; padding:13px; margin-bottom:9px; cursor:pointer; transition:all 0.13s; }
+.kb-card:hover { border-color:var(--accent); box-shadow:0 4px 16px rgba(59,130,246,0.1); transform:translateY(-1px); }
+.kb-card-title { font-size:13px; font-weight:600; margin-bottom:7px; }
+.kb-meta { font-size:11px; color:var(--muted); display:flex; gap:10px; align-items:center; }
+.kb-meta svg { width:11px; height:11px; }
+
+/* ── PROGRESS ── */
+.pbar { background:var(--surf2); border-radius:4px; height:5px; overflow:hidden; }
+.pfill { height:100%; border-radius:4px; background:linear-gradient(90deg, var(--accent), var(--accent2)); transition:width 0.5s; }
+
+/* ── AVATARS ── */
+.av { width:26px; height:26px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; border:2px solid var(--surf); margin-left:-5px; }
+.av:first-child { margin-left:0; }
+.av-a { background:linear-gradient(135deg, var(--accent), #2563eb); color:#fff; }
+.av-b { background:linear-gradient(135deg, var(--info), var(--accent)); color:#fff; }
+.av-g { background:linear-gradient(135deg, var(--success), #059669); color:#fff; }
+
+/* ── CHART ── */
+.chart-area { height:150px; display:flex; align-items:flex-end; gap:5px; padding-bottom:22px; position:relative; }
+.bar { flex:1; border-radius:4px 4px 0 0; background:rgba(59,130,246,0.15); cursor:pointer; transition:background 0.13s; position:relative; }
+.bar:hover { background:var(--accent); }
+.bar-lbl { position:absolute; bottom:-18px; left:50%; transform:translateX(-50%); font-size:9px; color:var(--muted); white-space:nowrap; }
+
+/* ── CALENDAR ── */
+.cal-head { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:6px; }
+.cal-dn { text-align:center; font-size:10px; color:var(--muted); padding:4px; font-weight:600; }
+.cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+.cal-day { background:var(--surf2); border:1px solid transparent; border-radius:8px; padding:6px 5px; min-height:80px; cursor:pointer; transition:all 0.13s; font-size:12px; }
+.cal-day:hover { border-color:var(--accent); background:rgba(59,130,246,0.06); }
+.cal-day.today { border-color:var(--accent); background:rgba(59,130,246,0.1); color:var(--accent2); }
+.cal-day.other { opacity:0.3; }
+.cal-num { font-weight:700; margin-bottom:3px; }
+.cal-dot { width:100%; height:3px; border-radius:2px; margin-bottom:2px; }
+
+/* ── CONTENT CALENDAR ── */
+.cslot { background:var(--surf2); border:1px solid var(--border); border-radius:8px; padding:10px; min-height:82px; }
+.cslot h4 { font-size:9px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px; font-weight:700; }
+.citem { background:var(--surf); border-radius:6px; padding:5px 8px; margin-bottom:4px; font-size:11px; border-left:3px solid var(--accent); cursor:pointer; font-weight:500; }
+.citem.ig { border-color:#e1306c; }
+.citem.fb { border-color:#1877f2; }
+.citem.li { border-color:#0077b5; }
+.citem.gg { border-color:#4285f4; }
+
+/* ── AD CARD ── */
+.ad-card { background:var(--surf); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:14px; }
+.ad-head { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:14px; }
+.ad-plat { display:flex; align-items:center; gap:10px; }
+.plat-icon { width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; }
+.plat-meta { background:linear-gradient(135deg,#e1306c,#833ab4); }
+.plat-gg   { background:#4285f4; }
+.plat-fb   { background:#1877f2; }
+.plat-icon svg { width:16px; height:16px; color:#fff; }
+.ad-metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:4px; }
+.ad-m-val { font-family:'Outfit',sans-serif; font-size:20px; font-weight:700; letter-spacing:-0.3px; }
+.ad-m-lbl { font-size:11px; color:var(--muted); font-weight:500; }
+
+/* ── TIMELINE ── */
+.timeline { position:relative; padding-left:20px; }
+.timeline::before { content:''; position:absolute; left:5px; top:0; bottom:0; width:2px; background:var(--border); }
+.tl-item { position:relative; margin-bottom:15px; }
+.tl-dot { position:absolute; left:-19px; top:3px; width:10px; height:10px; border-radius:50%; background:var(--accent); border:2px solid var(--bg); box-shadow:0 0 6px rgba(59,130,246,0.5); }
+.tl-text { font-size:13px; font-weight:500; }
+.tl-date { font-size:11px; color:var(--muted); margin-top:2px; }
+
+/* ── MODAL ── */
+.overlay { display:none; position:fixed; inset:0; background:rgba(4,8,20,0.82); backdrop-filter:blur(4px); z-index:100; align-items:center; justify-content:center; }
+.overlay.open { display:flex; }
+.modal { background:var(--surf); border:1px solid var(--border); border-radius:16px; padding:28px; width:540px; max-height:85vh; overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,0.5); }
+.modal-title { font-family:'Outfit',sans-serif; font-size:17px; font-weight:700; margin-bottom:20px; display:flex; align-items:center; gap:8px; letter-spacing:-0.3px; }
+.modal-title svg { width:18px; height:18px; color:var(--accent2); }
+.modal-footer { display:flex; gap:10px; justify-content:flex-end; margin-top:20px; }
+.frow { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:13px; }
+.ffull { margin-bottom:13px; }
+label { display:block; font-size:11px; color:var(--muted); margin-bottom:4px; font-weight:600; letter-spacing:0.2px; }
+input,select,textarea {
+  width:100%; background:var(--surf2); border:1px solid var(--border);
+  border-radius:8px; padding:9px 12px; color:var(--text);
+  font-family:'Plus Jakarta Sans',sans-serif; font-size:13px; outline:none; transition:all 0.13s;
+}
+input:focus,select:focus,textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(59,130,246,0.1); }
+textarea { resize:vertical; min-height:76px; }
+select option { background:var(--surf2); }
+
+/* ── FIREBASE STATUS BANNER ── */
+.fb-banner {
+  background:rgba(59,130,246,0.07); border-bottom:1px solid rgba(59,130,246,0.15);
+  padding:8px 28px; font-size:12px; color:var(--info);
+  display:flex; align-items:center; gap:8px; flex-shrink:0; font-weight:500;
+}
+.fb-banner svg { width:13px; height:13px; flex-shrink:0; }
+.fb-banner a { color:var(--accent2); }
+
+/* ── NOTIFICATION ── */
+.notif { position:fixed; bottom:22px; right:22px; background:linear-gradient(135deg,var(--accent),#2563eb); color:#fff; padding:11px 18px; border-radius:10px; font-size:13px; font-weight:600; z-index:200; display:none; box-shadow:0 8px 24px rgba(59,130,246,0.3); }
+
+/* ── CHIP ── */
+.chip { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.15); border-radius:20px; font-size:11px; color:var(--accent3); font-weight:500; }
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width:4px; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* ── HAMBURGER KNOP ── */
+.hamburger {
+  display:none; background:none; border:none; color:var(--text);
+  cursor:pointer; padding:6px; border-radius:8px;
+  align-items:center; justify-content:center; flex-shrink:0;
+  transition:background 0.13s;
+}
+.hamburger:hover { background:rgba(59,130,246,0.1); }
+.hamburger svg { width:20px; height:20px; }
+
+/* ── SIDEBAR OVERLAY (mobiel) ── */
+.sidebar-overlay {
+  display:none; position:fixed; inset:0;
+  background:rgba(4,8,20,0.7); backdrop-filter:blur(3px);
+  z-index:90;
+}
+.sidebar-overlay.open { display:block; }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 768px) {
+
+  /* App shell: sidebar naast main, maar sidebar wordt overlay */
+  #app-shell { flex-direction:row; }
+
+  /* Sidebar: verborgen links buiten scherm, schuift in als open */
+  .sidebar {
+    position:fixed; left:0; top:0; bottom:0; z-index:100;
+    transform:translateX(-100%);
+    transition:transform 0.25s cubic-bezier(0.4,0,0.2,1);
+    box-shadow:4px 0 32px rgba(0,0,0,0.5);
+    width:240px; min-width:240px;
+  }
+  .sidebar.open { transform:translateX(0); }
+
+  /* Topbar: hamburger tonen */
+  .hamburger { display:flex; }
+  .topbar { padding:10px 14px; gap:10px; }
+  .page-title { font-size:15px; }
+
+  /* Zoekbalk: smaller op mobiel */
+  .search-box { min-width:0; flex:1; }
+  .topbar-right { gap:6px; flex:1; min-width:0; }
+
+  /* Content: minder padding */
+  .content { padding:16px 14px; }
+
+  /* Firebase banner: compacter */
+  .fb-banner { padding:6px 14px; font-size:11px; }
+
+  /* Stats grid: 2 kolommen ipv 4 */
+  .stat-grid { grid-template-columns:repeat(2,1fr); gap:10px; }
+
+  /* 2-kolommen grid: 1 kolom */
+  .g2 { grid-template-columns:1fr; }
+
+  /* 3-kolommen grid: 1 kolom */
+  .g3 { grid-template-columns:1fr; }
+
+  /* Kanban: horizontaal scrollbaar */
+  .kanban { grid-template-columns:repeat(4,240px); overflow-x:auto; padding-bottom:8px; }
+
+  /* Grafiek: kleiner */
+  .chart-area { height:110px; }
+
+  /* Topbar Vernieuwen knop: verbergen op mobiel */
+  .btn-refresh-desktop { display:none; }
+
+  /* Stat value: iets kleiner */
+  .stat-value { font-size:22px; }
+
+  /* Modal: volledige breedte */
+  .modal { width:calc(100vw - 32px) !important; max-width:calc(100vw - 32px) !important; padding:20px 16px; }
+
+  /* Formulier rijen: 1 kolom op mobiel */
+  .frow { grid-template-columns:1fr; }
+
+  /* Tabel: horizontaal scrollbaar */
+  .card table { display:block; overflow-x:auto; }
+
+  /* Ad metrics: 2 kolommen */
+  .ad-metrics { grid-template-columns:repeat(2,1fr); }
+
+  /* Personeelsplanning grid: scrollbaar */
+  #pp-weekgrid { min-width:600px; }
+
+  /* Planning kalender detail: verborgen op mobiel, enkel bij klik */
+  #cal-detail { width:100% !important; }
+
+}
+
+@media (max-width: 480px) {
+  /* Stat grid: 1 kolom op kleine telefoons */
+  .stat-grid { grid-template-columns:1fr 1fr; gap:8px; }
+  .stat-value { font-size:20px; }
+  .content { padding:12px 10px; }
+  .topbar { padding:9px 10px; }
+
+  /* Zoekbalk: verbergen op heel kleine schermen, vervangen door zoek-icoon */
+  .search-box input { width:80px; }
+}
+</style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">Aalsterse<br>Dakwerken</div>
+    <div class="login-sub">Bedrijfssoftware voor dakdekkers</div>
+    <label>E-mailadres</label>
+    <input type="email" id="login-email" placeholder="stan@aalsterstedakwerken.be" value="demo@dakpro.be">
+    <label>Wachtwoord</label>
+    <input type="password" id="login-pass" placeholder="••••••••" value="demo1234">
+    <button class="login-btn" onclick="doLogin()">Aanmelden</button>
+    <div id="login-error"></div>
+    <div class="firebase-note">
+      <strong>Instelling vereist:</strong> Vervang de Firebase config bovenaan het bestand met je eigen projectgegevens. Zie de handleiding voor stap-voor-stap instructies.
+    </div>
+  </div>
+</div>
+
+<!-- APP SHELL -->
+<div id="app-shell">
+
+  <!-- SIDEBAR OVERLAY (mobiel) -->
+  <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="logo">
+      <div class="logo-mark">Aalsterse<span>Dakwerken</span></div>
+      <div class="logo-sub">Bedrijfssoftware</div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Overzicht</div>
+      <div class="nav-item active" onclick="goTo('dashboard',this)">
+        <svg data-lucide="layout-dashboard"></svg> Dashboard
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Operationeel</div>
+      <div class="nav-item" onclick="goTo('projecten',this)">
+        <svg data-lucide="hard-hat"></svg> Projecten
+      </div>
+      <div class="nav-item" onclick="goTo('planning',this)">
+        <svg data-lucide="calendar-days"></svg> Planning
+      </div>
+      <div class="nav-item" onclick="goTo('werkbonnen',this)">
+        <svg data-lucide="clipboard-list"></svg> Werkbonnen
+      </div>
+      <div class="nav-item" onclick="goTo('voorraad',this)">
+        <svg data-lucide="package"></svg> Voorraad
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Commercieel</div>
+      <div class="nav-item" onclick="goTo('crm',this)">
+        <svg data-lucide="users"></svg> Klanten
+      </div>
+      <div class="nav-item" onclick="goTo('offertes',this)">
+        <svg data-lucide="file-text"></svg> Offertes
+      </div>
+      <div class="nav-item" onclick="goTo('facturatie',this)">
+        <svg data-lucide="receipt"></svg> Facturatie
+      </div>
+      <div class="nav-item" onclick="goTo('aankopen',this)">
+        <svg data-lucide="shopping-cart"></svg> Aankopen
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Marketing</div>
+      <div class="nav-item" onclick="goTo('contentkalender',this)">
+        <svg data-lucide="calendar-range"></svg> Contentkalender
+      </div>
+      <div class="nav-item" onclick="goTo('advertenties',this)">
+        <svg data-lucide="megaphone"></svg> Ad Manager
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Personeel</div>
+      <div class="nav-item" onclick="goTo('tijdregistratie',this)">
+        <svg data-lucide="timer"></svg> Tijdregistratie
+      </div>
+      <div class="nav-item" onclick="goTo('personeelsplanning',this)">
+        <svg data-lucide="calendar-check"></svg> Personeelsplanning
+      </div>
+      <div class="nav-item" onclick="goTo('service',this)">
+        <svg data-lucide="wrench"></svg> Service & Onderhoud
+      </div>
+    </div>
+
+    <div class="nav-section">
+      <div class="nav-label">Systeem</div>
+      <div class="nav-item" onclick="goTo('instellingen',this)">
+        <svg data-lucide="settings"></svg> Instellingen
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-row">
+        <div class="u-avatar" id="user-initials">S</div>
+        <div>
+          <div class="u-name" id="user-name">Stan Crabbe</div>
+          <div class="u-role">Zaakvoerder</div>
+        </div>
+        <button class="logout-btn" onclick="doLogout()" title="Afmelden">
+          <svg data-lucide="log-out" style="width:15px;height:15px"></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <!-- Firebase config banner -->
+    <div class="fb-banner">
+      <svg data-lucide="info"></svg>
+      Demo-modus actief. <a href="#" onclick="event.preventDefault();goTo('instellingen',null)">Configureer Firebase</a> om live data te gebruiken.
+    </div>
+
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <button class="hamburger" onclick="toggleSidebar()" aria-label="Menu openen">
+          <svg data-lucide="menu"></svg>
+        </button>
+        <div class="page-title" id="page-title">Dashboard</div>
+      </div>
+      <div class="topbar-right">
+        <div class="search-box" style="position:relative">
+          <svg data-lucide="search"></svg>
+          <input type="text" id="global-search" placeholder="Zoeken..." autocomplete="off"
+            oninput="onSearch(this.value)"
+            onkeydown="onSearchKey(event)"
+            onfocus="if(this.value.length>1)showSearchResults(this.value)">
+          <div id="search-results" style="
+            display:none;position:absolute;top:calc(100% + 6px);left:0;right:0;
+            background:var(--surf);border:1px solid var(--border);border-radius:10px;
+            box-shadow:0 8px 32px rgba(0,0,0,0.4);z-index:300;max-height:360px;overflow-y:auto;min-width:320px;
+          "></div>
+        </div>
+        <button class="btn btn-ghost btn-sm btn-refresh-desktop" onclick="loadAllDataDemo()">
+          <svg data-lucide="refresh-cw"></svg> Vernieuwen
+        </button>
+        <button class="btn btn-primary btn-sm" onclick="openModal()">
+          <svg data-lucide="plus"></svg> Nieuw
+        </button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <div class="page active" id="page-dashboard">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label"><svg data-lucide="hard-hat"></svg>Actieve Projecten</div>
+            <div class="stat-value" style="color:var(--accent)">12</div>
+            <div class="stat-delta up">↑ 3 vs vorige maand</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label"><svg data-lucide="euro"></svg>Omzet april</div>
+            <div class="stat-value" style="color:var(--success)">€ 38.400</div>
+            <div class="stat-delta up">↑ 12% vs vorig jaar</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label"><svg data-lucide="alert-circle"></svg>Open facturen</div>
+            <div class="stat-value" style="color:var(--danger)">€ 9.200</div>
+            <div class="stat-delta down">4 facturen vervallen</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label"><svg data-lucide="users"></svg>Werknemers actief</div>
+            <div class="stat-value">8</div>
+            <div class="stat-delta neutral">2 verlof vandaag</div>
+          </div>
+        </div>
+
+        <div class="g2">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title"><svg data-lucide="bar-chart-2"></svg>Omzet per maand</span>
+              <span class="badge b-orange">2025</span>
+            </div>
+            <div class="chart-area" id="chart-omzet">
+              <div class="bar" style="height:45%" data-val="€ 18.200" data-maand="Januari" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Jan</span></div>
+              <div class="bar" style="height:60%" data-val="€ 24.100" data-maand="Februari" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Feb</span></div>
+              <div class="bar" style="height:52%" data-val="€ 20.800" data-maand="Maart" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Mrt</span></div>
+              <div class="bar" style="height:82%;background:var(--accent)" data-val="€ 38.400" data-maand="April" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Apr</span></div>
+              <div class="bar" style="height:30%" data-val="€ 12.000" data-maand="Mei" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Mei</span></div>
+              <div class="bar" style="height:18%" data-val="€ 7.200" data-maand="Juni" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Jun</span></div>
+              <div class="bar" style="height:12%" data-val="€ 4.800" data-maand="Juli" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Jul</span></div>
+              <div class="bar" style="height:10%" data-val="—" data-maand="Augustus" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Aug</span></div>
+              <div class="bar" style="height:10%" data-val="—" data-maand="September" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Sep</span></div>
+              <div class="bar" style="height:10%" data-val="—" data-maand="Oktober" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Okt</span></div>
+              <div class="bar" style="height:10%" data-val="—" data-maand="November" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Nov</span></div>
+              <div class="bar" style="height:10%" data-val="—" data-maand="December" onmouseenter="showBarTip(this)" onmouseleave="hideBarTip()"><span class="bar-lbl">Dec</span></div>
+            </div>
+            <div id="bar-tooltip" style="display:none;position:fixed;background:var(--surf2);border:1px solid var(--border);border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text);pointer-events:none;z-index:400;box-shadow:0 4px 16px rgba(0,0,0,0.3)"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="activity"></svg>Recente activiteit</span></div>
+            <div class="timeline">
+              <div class="tl-item"><div class="tl-dot"></div><div class="tl-text">Werkbon WB-204 ingediend — Rooftile Aalst</div><div class="tl-date">Vandaag, 09:42</div></div>
+              <div class="tl-item"><div class="tl-dot" style="background:var(--info)"></div><div class="tl-text">Factuur F-2025-041 verstuurd aan Janssen NV</div><div class="tl-date">Gisteren, 15:18</div></div>
+              <div class="tl-item"><div class="tl-dot" style="background:var(--success)"></div><div class="tl-text">Betaling ontvangen — € 4.800 Van den Berg</div><div class="tl-date">14 apr, 11:05</div></div>
+              <div class="tl-item"><div class="tl-dot" style="background:var(--danger)"></div><div class="tl-text">Voorraad kritiek: Dakpannen type B</div><div class="tl-date">13 apr, 08:30</div></div>
+              <div class="tl-item"><div class="tl-dot"></div><div class="tl-text">Offerte O-2025-028 goedgekeurd</div><div class="tl-date">12 apr, 16:00</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="g3">
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="pie-chart"></svg>Projectstatus</span></div>
+            <div style="margin-bottom:11px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>In uitvoering</span><span>7</span></div><div class="pbar"><div class="pfill" style="width:58%"></div></div></div>
+            <div style="margin-bottom:11px"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>Gepland</span><span>3</span></div><div class="pbar"><div class="pfill" style="width:25%;background:var(--info)"></div></div></div>
+            <div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>Afgerond</span><span>2</span></div><div class="pbar"><div class="pfill" style="width:17%;background:var(--success)"></div></div></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="check-square"></svg>Taken vandaag</span></div>
+            <div style="font-size:13px" id="todo-lijst">
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--border)"><input type="checkbox" checked onchange="toggleTodo(this)"><span style="text-decoration:line-through;color:var(--muted)">Materiaal bestellen Kramp</span></div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--border)"><input type="checkbox" onchange="toggleTodo(this)"><span>Werkbon WB-205 vervolledigen</span></div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--border)"><input type="checkbox" onchange="toggleTodo(this)"><span>Offerte opmaken Peeters</span></div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 0"><input type="checkbox" onchange="toggleTodo(this)"><span>Instagram post plannen</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="cloud"></svg>Weersomstandigheden</span></div>
+            <div style="text-align:center;padding:6px">
+              <div style="font-size:44px;margin-bottom:4px">⛅</div>
+              <div style="font-family:'Syne',sans-serif;font-size:26px;font-weight:700">14°C</div>
+              <div style="color:var(--muted);font-size:12px;margin-top:4px">Gedeeltelijk bewolkt · Werkomstandigheden OK</div>
+              <div style="margin-top:12px;display:flex;justify-content:space-around;font-size:11px;color:var(--muted)">
+                <div>Wind<br><strong style="color:var(--text)">18 km/h</strong></div>
+                <div>Neerslag<br><strong style="color:var(--text)">10%</strong></div>
+                <div>Morgen<br><strong style="color:var(--text)">🌧 11°</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PROJECTEN -->
+      <div class="page" id="page-projecten">
+        <div style="margin-bottom:20px"><h2 style="font-family:'Outfit',sans-serif;font-size:16px;font-weight:700">Projecten</h2><p style="color:var(--muted);font-size:13px;margin-top:3px">Offertes, projectbeheer en nacalculatie</p></div>
+        <div style="display:flex;gap:4px;margin-bottom:22px;background:var(--surf);border:1px solid var(--border);border-radius:10px;padding:4px;width:fit-content">
+          <div class="proj-tab active-proj-tab" style="padding:6px 14px;border-radius:7px;background:var(--surf2);font-size:13px;cursor:pointer" onclick="switchProjTab('actief',this)">Actief (7)</div>
+          <div class="proj-tab" style="padding:6px 14px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer" onclick="switchProjTab('gepland',this)">Gepland (3)</div>
+          <div class="proj-tab" style="padding:6px 14px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer" onclick="switchProjTab('afgerond',this)">Afgerond (18)</div>
+          <div class="proj-tab" style="padding:6px 14px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer" onclick="switchProjTab('offertes',this)">Offertes (5)</div>
+        </div>
+        <div class="kanban">
+          <div class="kb-col">
+            <div class="kb-col-head"><span style="color:var(--info)">OFFERTE</span><span class="badge b-blue">2</span></div>
+            <div class="kb-card" onclick="openProjectModal('Dakvernieuwing Aalst-Noord','Peeters Jan','offerte','EPDM','€ 12.400','12 apr')"><div class="kb-card-title">Dakvernieuwing Aalst-Noord</div><div class="kb-meta"><svg data-lucide="euro"></svg>12.400<svg data-lucide="user" style="margin-left:4px"></svg>Peeters J.</div><div style="margin-top:8px"><span class="badge b-blue">EPDM</span></div></div>
+            <div class="kb-card" onclick="openProjectModal('Hellend dak Lokeren','De Clercq BVBA','offerte','Tegels','€ 8.200','10 apr')"><div class="kb-card-title">Hellend dak Lokeren</div><div class="kb-meta"><svg data-lucide="euro"></svg>8.200<svg data-lucide="user" style="margin-left:4px"></svg>De Clercq</div><div style="margin-top:8px"><span class="badge b-gray">Tegels</span></div></div>
+          </div>
+          <div class="kb-col">
+            <div class="kb-col-head"><span style="color:var(--accent)">IN UITVOERING</span><span class="badge b-orange">3</span></div>
+            <div class="kb-card" onclick="openProjectModal('Rooftile Project Gent','Janssen NV','in uitvoering','Leien','€ 22.000','7 apr')"><div class="kb-card-title">Rooftile Project Gent</div><div class="kb-meta"><svg data-lucide="euro"></svg>22.000</div><div style="margin-top:8px"><div class="pbar"><div class="pfill" style="width:65%"></div></div><div style="font-size:10px;color:var(--muted);margin-top:3px">65%</div></div></div>
+            <div class="kb-card" onclick="openProjectModal('Mansardedak Dendermonde','Van den Berg','in uitvoering','Leien','€ 15.600','12 apr')"><div class="kb-card-title">Mansardedak Dendermonde</div><div class="kb-meta"><svg data-lucide="euro"></svg>15.600</div><div style="margin-top:8px"><div class="pbar"><div class="pfill" style="width:30%"></div></div><div style="font-size:10px;color:var(--muted);margin-top:3px">30%</div></div></div>
+            <div class="kb-card" onclick="openProjectModal('Plat dak isolatie Aalst','Peeters Jan','in uitvoering','EPDM','€ 9.800','14 apr')"><div class="kb-card-title">Plat dak isolatie Aalst</div><div class="kb-meta"><svg data-lucide="euro"></svg>9.800</div><div style="margin-top:8px"><div class="pbar"><div class="pfill" style="width:80%"></div></div><div style="font-size:10px;color:var(--muted);margin-top:3px">80%</div></div></div>
+          </div>
+          <div class="kb-col">
+            <div class="kb-col-head"><span style="color:var(--success)">CONTROLE</span><span class="badge b-green">1</span></div>
+            <div class="kb-card" onclick="openProjectModal('Leien dak Aalst-Zuid','Janssen NV','controle','Leien','€ 31.000','3 apr')"><div class="kb-card-title">Leien dak Aalst-Zuid</div><div class="kb-meta"><svg data-lucide="euro"></svg>31.000</div><div style="margin-top:8px"><span class="badge b-green">Kwaliteitscheck</span></div></div>
+          </div>
+          <div class="kb-col">
+            <div class="kb-col-head"><span style="color:var(--muted)">AFGEROND</span><span class="badge b-gray">2</span></div>
+            <div class="kb-card" onclick="openProjectModal('Zinkwerk Wetteren','De Clercq BVBA','afgerond','Zink','€ 6.400','20 mrt')"><div class="kb-card-title">Zinkwerk Wetteren</div><div class="kb-meta"><svg data-lucide="euro"></svg>6.400</div><div style="margin-top:8px"><span class="badge b-green">Betaald</span></div></div>
+            <div class="kb-card" onclick="openProjectModal('Dakinspectie Merelbeke','Mertens BVBA','afgerond','Inspectie','€ 850','11 apr')"><div class="kb-card-title">Dakinspectie Merelbeke</div><div class="kb-meta"><svg data-lucide="euro"></svg>850</div><div style="margin-top:8px"><span class="badge b-orange">In afwachting</span></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PLANNING -->
+      <div class="page" id="page-planning">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <div>
+            <h2 style="font-family:'Outfit',sans-serif;font-size:16px;font-weight:700">Planning</h2>
+            <p style="color:var(--muted);font-size:13px;margin-top:3px" id="cal-month-label">April 2025</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-ghost btn-sm" onclick="calNav(-1)"><svg data-lucide="chevron-left"></svg></button>
+            <button class="btn btn-ghost btn-sm" onclick="calToday()">Vandaag</button>
+            <button class="btn btn-ghost btn-sm" onclick="calNav(1)"><svg data-lucide="chevron-right"></svg></button>
+            <button class="btn btn-primary btn-sm" onclick="openPlanModal()" style="margin-left:4px"><svg data-lucide="plus"></svg>Inplannen</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block"></span>Project</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--success);display:inline-block"></span>Werkbon</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--info);display:inline-block"></span>Inspectie</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:#fb923c;display:inline-block"></span>Levering</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--danger);display:inline-block"></span>Deadline</div>
+        </div>
+        <div style="display:flex;gap:16px;align-items:flex-start">
+          <div style="flex:1;min-width:0">
+            <div class="cal-head">
+              <div class="cal-dn">Ma</div><div class="cal-dn">Di</div><div class="cal-dn">Wo</div>
+              <div class="cal-dn">Do</div><div class="cal-dn">Vr</div><div class="cal-dn">Za</div><div class="cal-dn">Zo</div>
+            </div>
+            <div class="cal-grid" id="cal-grid"></div>
+          </div>
+          <div id="cal-detail" style="width:240px;flex-shrink:0;background:var(--surf);border:1px solid var(--border);border-radius:12px;padding:16px;display:none">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+              <div style="font-family:'Outfit',sans-serif;font-weight:700;font-size:14px" id="cal-detail-title">—</div>
+              <button onclick="document.getElementById('cal-detail').style.display='none'" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;line-height:1">×</button>
+            </div>
+            <div id="cal-detail-body" style="font-size:12px;color:var(--muted)">Geen items gepland.</div>
+            <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:12px;justify-content:center" onclick="openPlanModal()"><svg data-lucide="plus"></svg>Item toevoegen</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- WERKBONNEN -->
+      <div class="page" id="page-werkbonnen">
+
+        <!-- Stat strip -->
+        <div class="stat-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="clipboard-list"></svg>Totaal (apr)</div><div class="stat-value" style="color:var(--accent)">4</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="clock"></svg>In behandeling</div><div class="stat-value" style="color:var(--info)">1</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="check-circle"></svg>Goedgekeurd</div><div class="stat-value" style="color:var(--success)">2</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="receipt"></svg>Gefactureerd</div><div class="stat-value" style="color:var(--muted)">1</div></div>
+        </div>
+
+        <!-- Filter + actiebalk -->
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;gap:6px" id="wb-filters">
+            <button class="btn btn-ghost btn-sm wb-filter active-filter" onclick="filterWb('alle',this)">Alle</button>
+            <button class="btn btn-ghost btn-sm wb-filter" onclick="filterWb('in behandeling',this)">In behandeling</button>
+            <button class="btn btn-ghost btn-sm wb-filter" onclick="filterWb('ingediend',this)">Ingediend</button>
+            <button class="btn btn-ghost btn-sm wb-filter" onclick="filterWb('goedgekeurd',this)">Goedgekeurd</button>
+            <button class="btn btn-ghost btn-sm wb-filter" onclick="filterWb('gefactureerd',this)">Gefactureerd</button>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openModal('werkbon')"><svg data-lucide="plus"></svg>Nieuwe werkbon</button>
+        </div>
+
+        <!-- Tabel -->
+        <div class="card" style="padding:0;overflow:hidden">
+          <table id="wb-table">
+            <thead><tr><th style="padding-left:20px">#</th><th>Project</th><th>Technieker(s)</th><th>Datum</th><th>Uren</th><th>Materiaal</th><th>Status</th><th></th></tr></thead>
+            <tbody id="wb-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- WERKBON DETAIL MODAL -->
+      <!-- VOORRAAD -->
+      <div class="page" id="page-voorraad">
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="package"></svg>Artikelen</div><div class="stat-value" style="color:var(--accent)">84</div><div class="stat-delta neutral">actief in stock</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="euro"></svg>Stockwaarde</div><div class="stat-value" style="color:var(--success)">€ 18.200</div><div class="stat-delta up">↑ vs vorige maand</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="alert-triangle"></svg>Kritiek laag</div><div class="stat-value" style="color:var(--danger)">3</div><div class="stat-delta down">Bestelling vereist</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="truck"></svg>Bestellingen open</div><div class="stat-value">5</div><div class="stat-delta neutral">bij 3 leveranciers</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="package"></svg>Materiaallijst</span><button class="btn btn-primary btn-sm" onclick="openModal('artikel')"><svg data-lucide="plus"></svg>Artikel</button></div>
+          <table>
+            <tr><th>Artikel</th><th>Categorie</th><th>Stock</th><th>Min.</th><th>Leverancier</th><th>Status</th><th></th></tr>
+            <tr><td>Dakpannen type B</td><td>Pannen</td><td style="color:var(--danger);font-weight:600">12</td><td>50</td><td>Kramp</td><td><span class="badge b-red">Kritiek</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: Dakpannen type B')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('Dakpannen type B',12,50,'Kramp')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+            <tr><td>EPDM folie 1.5mm</td><td>Afdichting</td><td>3 rollen</td><td>2</td><td>Deschacht</td><td><span class="badge b-green">OK</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: EPDM folie')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('EPDM folie 1.5mm',3,2,'Deschacht')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+            <tr><td>Dakisolatie PIR 80mm</td><td>Isolatie</td><td style="color:var(--accent);font-weight:600">8</td><td>10</td><td>Facq</td><td><span class="badge b-orange">Laag</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: PIR isolatie')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('Dakisolatie PIR 80mm',8,10,'Facq')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+            <tr><td>Zinkplaat 1000×2000</td><td>Zink</td><td>24</td><td>10</td><td>VanMarcke</td><td><span class="badge b-green">OK</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: Zinkplaat')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('Zinkplaat 1000×2000',24,10,'VanMarcke')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+            <tr><td>Bitumen dakbedekking</td><td>Afdichting</td><td>15 rollen</td><td>8</td><td>Deschacht</td><td><span class="badge b-green">OK</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: Bitumen')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('Bitumen dakbedekking',15,8,'Deschacht')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+            <tr><td>Hechtmortel dak speciaal</td><td>Mortels</td><td style="color:var(--danger);font-weight:600">2</td><td>10</td><td>Buderus</td><td><span class="badge b-red">Kritiek</span></td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showNotif('Bestelling aangemaakt: Hechtmortel')"><svg data-lucide="shopping-cart" style="width:12px;height:12px"></svg></button><button class="btn btn-ghost btn-sm" onclick="openVoorraadEdit('Hechtmortel dak speciaal',2,10,'Buderus')"><svg data-lucide="pencil" style="width:12px;height:12px"></svg></button></td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- KLANTEN -->
+      <div class="page" id="page-crm">
+        <div class="g2">
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="users"></svg>Klanten</span><button class="btn btn-primary btn-sm" onclick="openModal('klant')"><svg data-lucide="plus"></svg>Klant</button></div>
+            <table>
+              <tr><th>Naam</th><th>Type</th><th>Projecten</th><th>Waarde</th><th></th></tr>
+              <tr><td><strong>Janssen NV</strong><br><span style="font-size:11px;color:var(--muted)">Gent</span></td><td><span class="badge b-blue">Bedrijf</span></td><td>4</td><td>€ 48.000</td><td><button class="btn btn-ghost btn-sm" onclick="openKlantModal('Janssen NV','Gent','Bedrijf','jan.janssen@janssenNV.be','+32 9 234 56 78','4','€ 48.000')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><strong>De Clercq BVBA</strong><br><span style="font-size:11px;color:var(--muted)">Lokeren</span></td><td><span class="badge b-blue">Bedrijf</span></td><td>2</td><td>€ 22.400</td><td><button class="btn btn-ghost btn-sm" onclick="openKlantModal('De Clercq BVBA','Lokeren','Bedrijf','info@declercq.be','+32 9 345 67 89','2','€ 22.400')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><strong>Peeters Jan</strong><br><span style="font-size:11px;color:var(--muted)">Gent-Noord</span></td><td><span class="badge b-gray">Particulier</span></td><td>1</td><td>€ 12.400</td><td><button class="btn btn-ghost btn-sm" onclick="openKlantModal('Peeters Jan','Gent-Noord','Particulier','jan.peeters@gmail.com','+32 477 12 34 56','1','€ 12.400')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><strong>Van den Berg</strong><br><span style="font-size:11px;color:var(--muted)">Dendermonde</span></td><td><span class="badge b-gray">Particulier</span></td><td>3</td><td>€ 38.200</td><td><button class="btn btn-ghost btn-sm" onclick="openKlantModal('Van den Berg','Dendermonde','Particulier','p.vandenberg@hotmail.com','+32 486 98 76 54','3','€ 38.200')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="trending-up"></svg>Leads & Opportuniteiten</span></div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:var(--surf2);border-radius:8px;margin-bottom:8px"><div><div style="font-size:13px;font-weight:500">Nieuwbouw Merelbeke</div><div style="font-size:11px;color:var(--muted)">Aannemers Verbeke — € 55.000</div></div><div style="display:flex;gap:6px;align-items:center"><span class="badge b-orange">Warm</span><button class="btn btn-ghost btn-sm" onclick="showNotif('Lead geopend: Aannemers Verbeke')"><svg data-lucide="external-link" style="width:12px;height:12px"></svg></button></div></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:var(--surf2);border-radius:8px;margin-bottom:8px"><div><div style="font-size:13px;font-weight:500">Renovatie appartementsblok</div><div style="font-size:11px;color:var(--muted)">VME Gent — € 88.000</div></div><div style="display:flex;gap:6px;align-items:center"><span class="badge b-blue">Koud</span><button class="btn btn-ghost btn-sm" onclick="showNotif('Lead geopend: VME Gent')"><svg data-lucide="external-link" style="width:12px;height:12px"></svg></button></div></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;background:var(--surf2);border-radius:8px"><div><div style="font-size:13px;font-weight:500">Plat dak sporthal</div><div style="font-size:11px;color:var(--muted)">Gemeente Wetteren — € 35.000</div></div><div style="display:flex;gap:6px;align-items:center"><span class="badge b-green">Heet</span><button class="btn btn-ghost btn-sm" onclick="showNotif('Lead geopend: Gemeente Wetteren')"><svg data-lucide="external-link" style="width:12px;height:12px"></svg></button></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FACTURATIE -->
+      <div class="page" id="page-facturatie">
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="check-circle"></svg>Betaald (apr)</div><div class="stat-value" style="color:var(--success)">€ 29.200</div><div class="stat-delta up">↑ 8%</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="clock"></svg>In afwachting</div><div class="stat-value" style="color:var(--accent)">€ 6.400</div><div class="stat-delta neutral">3 facturen</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="alert-circle"></svg>Vervallen</div><div class="stat-value" style="color:var(--danger)">€ 2.800</div><div class="stat-delta down">1 factuur</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="file-minus"></svg>Credit noten</div><div class="stat-value">€ 0</div><div class="stat-delta neutral">Geen open</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="receipt"></svg>Facturen</span><div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" onclick="exportFacturen()"><svg data-lucide="download"></svg>Export</button><button class="btn btn-primary btn-sm" onclick="openModal('factuur')"><svg data-lucide="plus"></svg>Factuur</button></div></div>
+          <table>
+            <tr><th>Factuurnr</th><th>Klant</th><th>Datum</th><th>Bedrag</th><th>Vervaldatum</th><th>Status</th><th></th></tr>
+            <tr style="cursor:pointer" onclick="openFactuurDetail('F-2025-041','Janssen NV','14 apr 2025','€ 4.800','14 mei 2025','Verstuurd')"><td>F-2025-041</td><td>Janssen NV</td><td>14 apr</td><td><strong>€ 4.800</strong></td><td>14 mei</td><td><span class="badge b-orange">Verstuurd</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFactuurDetail('F-2025-041','Janssen NV','14 apr 2025','€ 4.800','14 mei 2025','Verstuurd')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr style="cursor:pointer" onclick="openFactuurDetail('F-2025-040','Van den Berg','10 apr 2025','€ 4.800','10 mei 2025','Betaald')"><td>F-2025-040</td><td>Van den Berg</td><td>10 apr</td><td><strong>€ 4.800</strong></td><td>10 mei</td><td><span class="badge b-green">Betaald</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFactuurDetail('F-2025-040','Van den Berg','10 apr 2025','€ 4.800','10 mei 2025','Betaald')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr style="cursor:pointer" onclick="openFactuurDetail('F-2025-039','Peeters Jan','5 apr 2025','€ 2.800','5 apr 2025','Vervallen')"><td>F-2025-039</td><td>Peeters Jan</td><td>5 apr</td><td><strong>€ 2.800</strong></td><td style="color:var(--danger)">5 apr</td><td><span class="badge b-red">Vervallen</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFactuurDetail('F-2025-039','Peeters Jan','5 apr 2025','€ 2.800','5 apr 2025','Vervallen')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr style="cursor:pointer" onclick="openFactuurDetail('F-2025-038','De Clercq BVBA','1 apr 2025','€ 8.200','1 mei 2025','Betaald')"><td>F-2025-038</td><td>De Clercq BVBA</td><td>1 apr</td><td><strong>€ 8.200</strong></td><td>1 mei</td><td><span class="badge b-green">Betaald</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFactuurDetail('F-2025-038','De Clercq BVBA','1 apr 2025','€ 8.200','1 mei 2025','Betaald')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- AANKOPEN -->
+      <div class="page" id="page-aankopen">
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="shopping-cart"></svg>Bestellingen</span><button class="btn btn-primary btn-sm" onclick="openBestellingModal()"><svg data-lucide="plus"></svg>Bestelling</button></div>
+          <table>
+            <tr><th>Bestelnr</th><th>Leverancier</th><th>Artikelen</th><th>Totaal</th><th>Verwacht</th><th>Status</th><th></th></tr>
+            <tr style="cursor:pointer" onclick="openBestellingDetail('PO-2025-018','Kramp','Dakpannen type B (100 st)','€ 1.840','17 apr 2025','Onderweg')"><td>PO-2025-018</td><td>Kramp</td><td>Dakpannen type B (100 st)</td><td>€ 1.840</td><td>17 apr</td><td><span class="badge b-orange">Onderweg</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();showNotif('PO-2025-018 geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr style="cursor:pointer" onclick="openBestellingDetail('PO-2025-017','Deschacht','EPDM folie (5 rollen)','€ 3.200','18 apr 2025','Bevestigd')"><td>PO-2025-017</td><td>Deschacht</td><td>EPDM folie (5 rollen)</td><td>€ 3.200</td><td>18 apr</td><td><span class="badge b-blue">Bevestigd</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();showNotif('PO-2025-017 geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr style="cursor:pointer" onclick="openBestellingDetail('PO-2025-016','VanMarcke','Zinkgoot 6m (12 st)','€ 960','20 apr 2025','Ontvangen')"><td>PO-2025-016</td><td>VanMarcke</td><td>Zinkgoot 6m (12 st)</td><td>€ 960</td><td>20 apr</td><td><span class="badge b-green">Ontvangen</span></td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();showNotif('PO-2025-016 geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="building-2"></svg>Leveranciers</span></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="chip">Kramp</span><span class="chip">Deschacht</span><span class="chip">VanMarcke</span>
+            <span class="chip">Facq</span><span class="chip">Buderus</span><span class="chip">Viessmann</span>
+            <span class="chip">Grundfos</span><span class="chip">Rexel</span><span class="chip">Lambrechts</span>
+            <span class="chip">Cebeo</span><span class="chip">OEG</span><span class="chip">Sax</span>
+            <span class="chip">Wasco</span><span class="chip">Wurth</span>
+            <button class="btn btn-ghost btn-sm" onclick="showNotif('Leverancier toegevoegd')"><svg data-lucide="plus"></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTENTKALENDER -->
+      <div class="page" id="page-contentkalender">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+          <div><h2 style="font-family:'Outfit',sans-serif;font-size:16px;font-weight:700">Contentkalender</h2><p style="color:var(--muted);font-size:13px;margin-top:3px" id="ck-week-label">Week 16 — April 2025</p></div>
+          <div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" onclick="ckNav(-1)"><svg data-lucide="chevron-left"></svg></button><button class="btn btn-ghost btn-sm" onclick="ckNav(1)"><svg data-lucide="chevron-right"></svg></button><button class="btn btn-primary btn-sm" onclick="openModal('post')"><svg data-lucide="plus"></svg>Post plannen</button></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:6px" id="ck-days-header">
+          <div style="text-align:center;font-size:10px;color:var(--muted)">MA<br><strong style="font-size:14px;color:var(--text)">14</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--accent)">DI<br><strong style="font-size:14px">15</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--muted)">WO<br><strong style="font-size:14px;color:var(--text)">16</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--muted)">DO<br><strong style="font-size:14px;color:var(--text)">17</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--muted)">VR<br><strong style="font-size:14px;color:var(--text)">18</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--muted)">ZA<br><strong style="font-size:14px;color:var(--text)">19</strong></div>
+          <div style="text-align:center;font-size:10px;color:var(--muted)">ZO<br><strong style="font-size:14px;color:var(--text)">20</strong></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:8px">
+          <div class="cslot"><h4>Instagram</h4><div class="citem ig" onclick="showNotif('Post: Voor/na renovatie — Instagram')">Voor/na renovatie</div></div>
+          <div class="cslot" style="border-color:var(--accent)"><h4>Facebook</h4><div class="citem fb" onclick="showNotif('Post: Projectblog leien — Facebook')">Projectblog: leien</div><h4 style="margin-top:7px">Instagram</h4><div class="citem ig" onclick="showNotif('Post: Teamfoto dak — Instagram')">Teamfoto dak</div></div>
+          <div class="cslot"><h4>LinkedIn</h4><div class="citem li" onclick="showNotif('Post: Samenwerking Kramp — LinkedIn')">Samenwerking Kramp</div></div>
+          <div class="cslot"><div style="color:var(--muted);font-size:11px;text-align:center;padding-top:18px;cursor:pointer" onclick="openModal('post')">+ Toevoegen</div></div>
+          <div class="cslot"><h4>Instagram</h4><div class="citem ig" onclick="showNotif('Post: Weekend tip — Instagram')">Weekend tip</div></div>
+          <div class="cslot"><div style="color:var(--muted);font-size:11px;text-align:center;padding-top:18px">Vrij</div></div>
+          <div class="cslot"><div style="color:var(--muted);font-size:11px;text-align:center;padding-top:18px">Vrij</div></div>
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-header"><span class="card-title"><svg data-lucide="calendar-range"></svg>Geplande posts</span></div>
+          <table>
+            <tr><th>Post</th><th>Platform</th><th>Datum</th><th>Status</th><th>Bereik (est.)</th></tr>
+            <tr><td>Voor/na renovatie Aalst-Noord</td><td><span class="badge" style="background:rgba(225,48,108,.12);color:#e1306c">Instagram</span></td><td>Ma 14 apr — 18:00</td><td><span class="badge b-green">Gepubliceerd</span></td><td>1.200–1.800</td></tr>
+            <tr><td>Projectblog: leien dak</td><td><span class="badge" style="background:rgba(24,119,242,.12);color:#1877f2">Facebook</span></td><td>Di 15 apr — 09:00</td><td><span class="badge b-orange">Gepland</span></td><td>800–1.200</td></tr>
+            <tr><td>Teamfoto op het dak</td><td><span class="badge" style="background:rgba(225,48,108,.12);color:#e1306c">Instagram</span></td><td>Di 15 apr — 12:00</td><td><span class="badge b-orange">Gepland</span></td><td>900–1.400</td></tr>
+            <tr><td>Samenwerking Kramp</td><td><span class="badge" style="background:rgba(0,119,181,.12);color:#0077b5">LinkedIn</span></td><td>Wo 16 apr — 10:00</td><td><span class="badge b-blue">Concept</span></td><td>400–600</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- AD MANAGER -->
+      <div class="page" id="page-advertenties">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+          <div><h2 style="font-family:'Outfit',sans-serif;font-size:16px;font-weight:700">Ad Manager</h2><p style="color:var(--muted);font-size:13px;margin-top:3px">Meta & Google Ads overzicht</p></div>
+          <button class="btn btn-primary btn-sm" onclick="openAdModal('nieuw')"><svg data-lucide="plus"></svg>Nieuwe advertentie</button>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="wallet"></svg>Budget (apr)</div><div class="stat-value" style="color:var(--accent)">€ 480</div><div class="stat-delta neutral">van € 600</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="eye"></svg>Totaal bereik</div><div class="stat-value" style="color:var(--info)">38.200</div><div class="stat-delta up">↑ personen</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="user-check"></svg>Leads</div><div class="stat-value" style="color:var(--success)">14</div><div class="stat-delta up">↑ 4 vs vorige maand</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="target"></svg>Kost / lead</div><div class="stat-value">€ 34</div><div class="stat-delta down">↓ verbeterd</div></div>
+        </div>
+        <div class="ad-card">
+          <div class="ad-head">
+            <div class="ad-plat">
+              <div class="plat-icon plat-meta"><svg data-lucide="instagram"></svg></div>
+              <div><div style="font-size:14px;font-weight:600">Meta Ads — Dakwerken regio Aalst</div><div style="font-size:11px;color:var(--muted)">Instagram + Facebook · Loopt tot 30 april</div></div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center"><span class="badge b-green">Actief</span><button class="btn btn-ghost btn-sm" onclick="openAdModal('meta')"><svg data-lucide="pencil"></svg>Bewerken</button></div>
+          </div>
+          <div class="ad-metrics">
+            <div><div class="ad-m-val" style="color:var(--info)">22.400</div><div class="ad-m-lbl">Bereik</div></div>
+            <div><div class="ad-m-val" style="color:var(--accent)">847</div><div class="ad-m-lbl">Klikken</div></div>
+            <div><div class="ad-m-val" style="color:var(--success)">9</div><div class="ad-m-lbl">Leads</div></div>
+            <div><div class="ad-m-val">€ 240</div><div class="ad-m-lbl">Besteed</div></div>
+          </div>
+          <div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px"><span>Budgetverbruik</span><span>€ 240 / € 300</span></div><div class="pbar"><div class="pfill" style="width:80%"></div></div></div>
+        </div>
+        <div class="ad-card">
+          <div class="ad-head">
+            <div class="ad-plat">
+              <div class="plat-icon plat-gg"><svg data-lucide="search"></svg></div>
+              <div><div style="font-size:14px;font-weight:600">Google Ads — Zoekwoorden dakdekker</div><div style="font-size:11px;color:var(--muted)">Google Search · Permanent actief</div></div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center"><span class="badge b-green">Actief</span><button class="btn btn-ghost btn-sm" onclick="openAdModal('google')"><svg data-lucide="pencil"></svg>Bewerken</button></div>
+          </div>
+          <div class="ad-metrics">
+            <div><div class="ad-m-val" style="color:var(--info)">15.800</div><div class="ad-m-lbl">Vertoningen</div></div>
+            <div><div class="ad-m-val" style="color:var(--accent)">423</div><div class="ad-m-lbl">Klikken</div></div>
+            <div><div class="ad-m-val" style="color:var(--success)">5</div><div class="ad-m-lbl">Conversies</div></div>
+            <div><div class="ad-m-val">€ 240</div><div class="ad-m-lbl">Besteed</div></div>
+          </div>
+          <div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px"><span>Budgetverbruik</span><span>€ 240 / € 300</span></div><div class="pbar"><div class="pfill" style="width:80%"></div></div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="search"></svg>Top zoekwoorden</span></div>
+          <table>
+            <tr><th>Zoekwoord</th><th>Vertoningen</th><th>Klikken</th><th>CTR</th><th>Kost/klik</th></tr>
+            <tr><td>dakdekker aalst</td><td>3.200</td><td>142</td><td style="color:var(--success)">4.4%</td><td>€ 0.88</td></tr>
+            <tr><td>dakrenovatie aalst regio</td><td>2.800</td><td>98</td><td style="color:var(--accent)">3.5%</td><td>€ 1.20</td></tr>
+            <tr><td>plat dak dakdekker</td><td>1.900</td><td>67</td><td>3.5%</td><td>€ 0.95</td></tr>
+            <tr><td>leien dak renovatie</td><td>1.200</td><td>38</td><td>3.2%</td><td>€ 1.45</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- TIJDREGISTRATIE -->
+      <div class="page" id="page-tijdregistratie">
+        <div class="stat-grid" style="margin-bottom:18px">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="clock"></svg>Uren vandaag (team)</div><div class="stat-value" style="color:var(--accent)">25.2u</div><div class="stat-delta neutral">4 actief ingecheckt</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="calendar-days"></svg>Uren deze week</div><div class="stat-value" style="color:var(--success)">112u</div><div class="stat-delta up">↑ vs vorige week</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="euro"></svg>Loonkost vandaag</div><div class="stat-value">€ 1.890</div><div class="stat-delta neutral">incl. soc. lasten</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="user-x"></svg>Afwezig vandaag</div><div class="stat-value" style="color:var(--danger)">1</div><div class="stat-delta down">Jonas Claus (verlof)</div></div>
+        </div>
+        <div class="g2">
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="timer"></svg>Team vandaag</span><button class="btn btn-primary btn-sm" onclick="openCheckinModal()"><svg data-lucide="log-in"></svg>Check-in</button></div>
+            <table>
+              <tr><th>Medewerker</th><th>Ingecheckt</th><th>Project</th><th>Uren</th><th></th></tr>
+              <tr><td><span class="av av-a">S</span> Stan Crabbe</td><td style="color:var(--success)">07:32</td><td>Rooftile Aalst</td><td>5.5u</td><td><button class="btn btn-ghost btn-sm" onclick="checkOut('Stan Crabbe')" style="color:var(--danger)"><svg data-lucide="log-out" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><span class="av av-b">K</span> Kobe Martens</td><td style="color:var(--success)">07:45</td><td>Rooftile Aalst</td><td>5.2u</td><td><button class="btn btn-ghost btn-sm" onclick="checkOut('Kobe Martens')" style="color:var(--danger)"><svg data-lucide="log-out" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><span class="av av-g">L</span> Luc Pieters</td><td style="color:var(--success)">08:00</td><td>Mansardedak</td><td>4.8u</td><td><button class="btn btn-ghost btn-sm" onclick="checkOut('Luc Pieters')" style="color:var(--danger)"><svg data-lucide="log-out" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><span class="av av-a">N</span> Niels Verhaegen</td><td style="color:var(--success)">08:05</td><td>Mansardedak</td><td>4.7u</td><td><button class="btn btn-ghost btn-sm" onclick="checkOut('Niels Verhaegen')" style="color:var(--danger)"><svg data-lucide="log-out" style="width:13px;height:13px"></svg></button></td></tr>
+              <tr><td><span class="av av-b">J</span> Jonas Claus</td><td style="color:var(--danger)">—</td><td>Verlof</td><td>—</td><td>—</td></tr>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title"><svg data-lucide="truck"></svg>Voertuigen</span><button class="btn btn-ghost btn-sm" onclick="showNotif('Voertuiginspecties worden geladen...')"><svg data-lucide="refresh-cw"></svg>Vernieuwen</button></div>
+            <table>
+              <tr><th>Voertuig</th><th>Bestuurder</th><th>Km vandaag</th><th>Status</th></tr>
+              <tr><td>Van 1 · 1-ABC-123</td><td>Stan</td><td>42 km</td><td><span class="badge b-green">Actief</span></td></tr>
+              <tr><td>Van 2 · 1-DEF-456</td><td>Luc</td><td>28 km</td><td><span class="badge b-green">Actief</span></td></tr>
+              <tr><td>Truck · 1-GHI-789</td><td>—</td><td>0 km</td><td><span class="badge b-gray">Geparkeerd</span></td></tr>
+            </table>
+            <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+              <div style="font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">Km registreren</div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <select id="km-voertuig" style="flex:1;min-width:120px;font-size:12px;padding:7px 10px"><option>Van 1 · 1-ABC-123</option><option>Van 2 · 1-DEF-456</option><option>Truck · 1-GHI-789</option></select>
+                <input type="number" id="km-waarde" placeholder="km" style="width:80px;font-size:12px;padding:7px 10px" min="0">
+                <button class="btn btn-primary btn-sm" onclick="registreerKm()"><svg data-lucide="plus"></svg>Toevoegen</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:0">
+          <div class="card-header"><span class="card-title"><svg data-lucide="list"></svg>Urenoverzicht deze week</span><button class="btn btn-ghost btn-sm" onclick="exportUren()"><svg data-lucide="download"></svg>Export</button></div>
+          <table>
+            <tr><th>Medewerker</th><th>Ma</th><th>Di</th><th>Wo</th><th>Do</th><th>Vr</th><th>Totaal</th></tr>
+            <tr><td><strong>Stan Crabbe</strong></td><td>8u</td><td>8u</td><td>8u</td><td>5.5u</td><td>—</td><td style="color:var(--accent2);font-weight:700">29.5u</td></tr>
+            <tr><td><strong>Kobe Martens</strong></td><td>8u</td><td>8u</td><td>7u</td><td>5.2u</td><td>—</td><td style="color:var(--accent2);font-weight:700">28.2u</td></tr>
+            <tr><td><strong>Luc Pieters</strong></td><td>8u</td><td>8u</td><td>8u</td><td>4.8u</td><td>—</td><td style="color:var(--accent2);font-weight:700">28.8u</td></tr>
+            <tr><td><strong>Niels Verhaegen</strong></td><td>8u</td><td>8u</td><td>8u</td><td>4.7u</td><td>—</td><td style="color:var(--accent2);font-weight:700">28.7u</td></tr>
+            <tr><td><strong>Jonas Claus</strong></td><td style="color:var(--danger)">verlof</td><td style="color:var(--danger)">verlof</td><td style="color:var(--danger)">verlof</td><td style="color:var(--danger)">verlof</td><td>—</td><td style="color:var(--muted)">0u</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <!-- SERVICE -->
+      <div class="page" id="page-service">
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="file-check"></svg>Contracten actief</div><div class="stat-value" style="color:var(--accent)">23</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="calendar-check"></svg>Gepland deze maand</div><div class="stat-value" style="color:var(--info)">8</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="alert-triangle"></svg>Achterstallig</div><div class="stat-value" style="color:var(--danger)">2</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="check-circle"></svg>VEKA geregistreerd</div><div class="stat-value" style="color:var(--success)">18</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="wrench"></svg>Interventies</span><button class="btn btn-primary btn-sm" onclick="openModal('werkbon')"><svg data-lucide="plus"></svg>Interventie</button></div>
+          <table>
+            <tr><th>Klant</th><th>Type</th><th>Gepland</th><th>Technieker</th><th>VEKA</th><th>Status</th><th></th></tr>
+            <tr><td>Janssen NV</td><td>Jaarlijkse inspectie</td><td>18 apr</td><td>Stan</td><td><span class="badge b-green">✓</span></td><td><span class="badge b-orange">Gepland</span></td><td><button class="btn btn-ghost btn-sm" onclick="showNotif('WB-204 geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr><td>Van den Berg</td><td>Gootreiniging</td><td>22 apr</td><td>Kobe</td><td>—</td><td><span class="badge b-orange">Gepland</span></td><td><button class="btn btn-ghost btn-sm" onclick="showNotif('Details geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr><td>Mertens BVBA</td><td>Dakcontrolerapport</td><td>8 apr</td><td>Luc</td><td><span class="badge b-green">✓</span></td><td><span class="badge b-red">Achterstallig</span></td><td><button class="btn btn-ghost btn-sm" onclick="showNotif('Details geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr><td>De Clercq BVBA</td><td>Jaarlijkse inspectie</td><td>12 mei</td><td>Stan</td><td><span class="badge b-green">✓</span></td><td><span class="badge b-blue">Ingepland</span></td><td><button class="btn btn-ghost btn-sm" onclick="showNotif('Details geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+            <tr><td>Peeters Jan</td><td>Herstelwerk nok</td><td>25 apr</td><td>Kobe</td><td>—</td><td><span class="badge b-blue">Ingepland</span></td><td><button class="btn btn-ghost btn-sm" onclick="showNotif('Details geopend')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg></button></td></tr>
+          </table>
+        </div>
+      </div>
+
+
+      <!-- OFFERTES -->
+      <div class="page" id="page-offertes">
+        <div class="stat-grid" style="margin-bottom:20px">
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="file-text"></svg>Totaal open</div><div class="stat-value" style="color:var(--accent)" id="off-stat-open">5</div><div class="stat-delta neutral">in behandeling</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="check-circle"></svg>Goedgekeurd</div><div class="stat-value" style="color:var(--success)" id="off-stat-goed">3</div><div class="stat-delta up">↑ deze maand</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="x-circle"></svg>Verloren</div><div class="stat-value" style="color:var(--danger)" id="off-stat-verloren">1</div></div>
+          <div class="stat-card"><div class="stat-label"><svg data-lucide="euro"></svg>Waarde open</div><div class="stat-value" style="color:var(--info)" id="off-stat-waarde">€ 48.400</div></div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+          <div style="display:flex;gap:6px" id="off-filters">
+            <button class="btn btn-ghost btn-sm off-filter active-filter" onclick="filterOffertes('alle',this)">Alle</button>
+            <button class="btn btn-ghost btn-sm off-filter" onclick="filterOffertes('concept',this)">Concept</button>
+            <button class="btn btn-ghost btn-sm off-filter" onclick="filterOffertes('verstuurd',this)">Verstuurd</button>
+            <button class="btn btn-ghost btn-sm off-filter" onclick="filterOffertes('goedgekeurd',this)">Goedgekeurd</button>
+            <button class="btn btn-ghost btn-sm off-filter" onclick="filterOffertes('verloren',this)">Verloren</button>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openOffertModal()"><svg data-lucide="plus"></svg>Nieuwe offerte</button>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <table id="off-table">
+            <thead><tr>
+              <th style="padding-left:20px">#</th>
+              <th>Klant</th>
+              <th>Omschrijving</th>
+              <th>Datum</th>
+              <th>Geldig tot</th>
+              <th>Bedrag (excl. BTW)</th>
+              <th>Status</th>
+              <th></th>
+            </tr></thead>
+            <tbody id="off-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- PERSONEELSPLANNING -->
+      <div class="page" id="page-personeelsplanning">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <div>
+            <h2 style="font-family:'Outfit',sans-serif;font-size:16px;font-weight:700">Personeelsplanning</h2>
+            <p style="color:var(--muted);font-size:13px;margin-top:3px">Medewerkers plannen en beschikbaarheid aangeven</p>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" onclick="ppNav(-1)"><svg data-lucide="chevron-left"></svg></button>
+            <button class="btn btn-ghost btn-sm" onclick="ppNavToday()">Deze week</button>
+            <button class="btn btn-ghost btn-sm" onclick="ppNav(1)"><svg data-lucide="chevron-right"></svg></button>
+            <button class="btn btn-primary btn-sm" onclick="openPpModal()"><svg data-lucide="plus"></svg>Inplannen</button>
+          </div>
+        </div>
+
+        <!-- Legende -->
+        <div style="display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--accent);display:inline-block"></span>Ingepland (project)</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--success);display:inline-block"></span>Beschikbaar</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:var(--danger);display:inline-block"></span>Verlof / Vrij</div>
+          <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><span style="width:10px;height:10px;border-radius:3px;background:#fb923c;display:inline-block"></span>Ziek</div>
+        </div>
+
+        <!-- Week tabel -->
+        <div class="card" style="padding:0;overflow-x:auto">
+          <div id="pp-weekgrid" style="min-width:700px"></div>
+        </div>
+
+        <!-- Zelf beschikbaarheid aangeven -->
+        <div class="card" style="margin-top:18px">
+          <div class="card-header">
+            <span class="card-title"><svg data-lucide="user-check"></svg>Mijn beschikbaarheid aangeven</span>
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Geef hieronder aan op welke dagen je beschikbaar bent of verlof neemt. De zaakvoerder ziet dit in de planning.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+            <div style="min-width:140px">
+              <label>Medewerker</label>
+              <select id="pp-self-naam">
+                <option>Stan Crabbe</option><option>Kobe Martens</option>
+                <option>Luc Pieters</option><option>Niels Verhaegen</option><option>Jonas Claus</option>
+              </select>
+            </div>
+            <div>
+              <label>Van datum</label>
+              <input type="date" id="pp-self-van">
+            </div>
+            <div>
+              <label>Tot datum</label>
+              <input type="date" id="pp-self-tot">
+            </div>
+            <div style="min-width:140px">
+              <label>Status</label>
+              <select id="pp-self-status">
+                <option value="beschikbaar">✅ Beschikbaar</option>
+                <option value="verlof">🔴 Verlof / Vrij</option>
+                <option value="ziek">🟠 Ziek</option>
+              </select>
+            </div>
+            <div style="flex:1;min-width:140px">
+              <label>Opmerking (optioneel)</label>
+              <input type="text" id="pp-self-opmerking" placeholder="bv. doktersbezoek, vakantie...">
+            </div>
+            <button class="btn btn-primary" onclick="savePpBeschikbaarheid()" style="white-space:nowrap">
+              <svg data-lucide="check"></svg>Bevestigen
+            </button>
+          </div>
+        </div>
+
+        <!-- Beschikbaarheidslogboek -->
+        <div class="card" style="margin-top:14px">
+          <div class="card-header"><span class="card-title"><svg data-lucide="list"></svg>Ingegeven beschikbaarheden</span></div>
+          <table>
+            <thead><tr><th>Medewerker</th><th>Van</th><th>Tot</th><th>Status</th><th>Opmerking</th><th></th></tr></thead>
+            <tbody id="pp-log-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- INSTELLINGEN -->
+      <div class="page" id="page-instellingen">
+
+        <!-- Firebase configuratie -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-header">
+            <span class="card-title"><svg data-lucide="database"></svg>Firebase configuratie</span>
+            <span class="badge" id="fb-status-badge" style="background:rgba(248,113,113,0.12);color:var(--danger)">Niet geconfigureerd</span>
+          </div>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:18px">Vul je Firebase-projectgegevens in om live data op te slaan. Je vindt deze in de <strong style="color:var(--text)">Firebase Console → Projectinstellingen → Jouw apps</strong>.</p>
+          <div class="frow">
+            <div><label>API Key</label><input type="text" id="cfg-apikey" placeholder="AIzaSy..."></div>
+            <div><label>Auth Domain</label><input type="text" id="cfg-authdomain" placeholder="jouw-project.firebaseapp.com"></div>
+          </div>
+          <div class="frow">
+            <div><label>Project ID</label><input type="text" id="cfg-projectid" placeholder="jouw-project-id"></div>
+            <div><label>Storage Bucket</label><input type="text" id="cfg-bucket" placeholder="jouw-project.appspot.com"></div>
+          </div>
+          <div class="frow">
+            <div><label>Messaging Sender ID</label><input type="text" id="cfg-senderid" placeholder="123456789"></div>
+            <div><label>App ID</label><input type="text" id="cfg-appid" placeholder="1:123456789:web:abc..."></div>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:6px">
+            <button class="btn btn-primary" onclick="saveFbConfig()"><svg data-lucide="save"></svg>Configuratie opslaan</button>
+            <button class="btn btn-ghost" onclick="testFbConfig()"><svg data-lucide="zap"></svg>Verbinding testen</button>
+          </div>
+          <div id="cfg-feedback" style="margin-top:12px;font-size:12px;display:none"></div>
+        </div>
+
+        <!-- Bedrijfsgegevens -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-header"><span class="card-title"><svg data-lucide="building-2"></svg>Bedrijfsgegevens</span></div>
+          <div class="frow">
+            <div><label>Bedrijfsnaam</label><input type="text" id="cfg-bedrijf" value="Aalsterse Dakwerken"></div>
+            <div><label>BTW-nummer</label><input type="text" id="cfg-btw" placeholder="BE 0123.456.789"></div>
+          </div>
+          <div class="frow">
+            <div><label>Adres</label><input type="text" id="cfg-adres" placeholder="Straat 1, 9300 Aalst"></div>
+            <div><label>Telefoon</label><input type="text" id="cfg-tel" placeholder="+32 ..."></div>
+          </div>
+          <div class="frow">
+            <div><label>E-mail</label><input type="text" id="cfg-email" placeholder="info@..."></div>
+            <div><label>Website</label><input type="text" id="cfg-website" placeholder="https://..."></div>
+          </div>
+          <div style="margin-top:6px">
+            <button class="btn btn-primary" onclick="saveBedrijf()"><svg data-lucide="save"></svg>Opslaan</button>
+          </div>
+        </div>
+
+        <!-- Gebruikers -->
+        <div class="card" style="margin-bottom:18px">
+          <div class="card-header">
+            <span class="card-title"><svg data-lucide="users"></svg>Gebruikers & rechten</span>
+            <button class="btn btn-primary btn-sm" onclick="document.getElementById('uitnodiging-modal').classList.add('open');lucide.createIcons()"><svg data-lucide="user-plus"></svg>Uitnodigen</button>
+          </div>
+          <table>
+            <thead><tr><th>Naam</th><th>E-mail</th><th>Rol</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              <tr>
+                <td><div style="display:flex;align-items:center;gap:8px"><span class="av av-a">S</span><strong>Stan Crabbe</strong></div></td>
+                <td style="color:var(--muted)">stan@aalsterstedakwerken.be</td>
+                <td><span class="badge b-blue">Zaakvoerder</span></td>
+                <td><span class="badge b-green">Actief</span></td>
+                <td><button class="btn btn-ghost btn-sm" onclick="openGebruikerModal('Stan Crabbe','stan@aalsterstedakwerken.be','Zaakvoerder')"><svg data-lucide="pencil"></svg></button></td>
+              </tr>
+              <tr>
+                <td><div style="display:flex;align-items:center;gap:8px"><span class="av av-b">K</span>Kobe Martens</div></td>
+                <td style="color:var(--muted)">kobe@aalsterstedakwerken.be</td>
+                <td><span class="badge b-gray">Technieker</span></td>
+                <td><span class="badge b-green">Actief</span></td>
+                <td><button class="btn btn-ghost btn-sm" onclick="openGebruikerModal('Kobe Martens','kobe@aalsterstedakwerken.be','Technieker')"><svg data-lucide="pencil"></svg></button></td>
+              </tr>
+              <tr>
+                <td><div style="display:flex;align-items:center;gap:8px"><span class="av av-g">L</span>Luc Pieters</div></td>
+                <td style="color:var(--muted)">luc@aalsterstedakwerken.be</td>
+                <td><span class="badge b-gray">Technieker</span></td>
+                <td><span class="badge b-green">Actief</span></td>
+                <td><button class="btn btn-ghost btn-sm" onclick="openGebruikerModal('Luc Pieters','luc@aalsterstedakwerken.be','Technieker')"><svg data-lucide="pencil"></svg></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- App info -->
+        <div class="card">
+          <div class="card-header"><span class="card-title"><svg data-lucide="info"></svg>App-informatie</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;font-size:13px">
+            <div style="background:var(--surf2);border-radius:8px;padding:14px">
+              <div style="color:var(--muted);font-size:11px;margin-bottom:4px">Versie</div>
+              <div style="font-weight:600">AalsterseDakwerken v1.0.0</div>
+            </div>
+            <div style="background:var(--surf2);border-radius:8px;padding:14px">
+              <div style="color:var(--muted);font-size:11px;margin-bottom:4px">Modus</div>
+              <div style="font-weight:600" id="cfg-modus">Demo (geen Firebase)</div>
+            </div>
+            <div style="background:var(--surf2);border-radius:8px;padding:14px">
+              <div style="color:var(--muted);font-size:11px;margin-bottom:4px">Gebouwd door</div>
+              <div style="font-weight:600">Soline.io</div>
+            </div>
+          </div>
+          <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);display:flex;gap:10px;align-items:center">
+            <div style="flex:1;font-size:12px;color:var(--muted)">Lokaal opgeslagen data (werkbonnen, offertes, planning, taken) wordt bewaard in je browser via localStorage.</div>
+            <button class="btn btn-ghost btn-sm" style="color:var(--danger);border-color:var(--danger);white-space:nowrap" onclick="resetDemoData()"><svg data-lucide="rotate-ccw"></svg>Reset demo-data</button>
+          </div>
+        </div>
+
+      </div>
+
+    </div><!-- /content -->
+  </main>
+</div><!-- /app-shell -->
+
+<!-- MODAL -->
+<div class="overlay" id="modal">
+  <div class="modal">
+    <div class="modal-title"><svg data-lucide="plus-circle"></svg><span id="modal-title-text">Nieuw item</span></div>
+    <div class="frow">
+      <div><label>Type</label><select id="modal-type"><option>Project</option><option>Werkbon</option><option>Klant</option><option>Factuur</option><option>Post</option><option>Artikel</option></select></div>
+      <div><label>Naam / Titel</label><input type="text" id="modal-naam" placeholder="Titel..."></div>
+    </div>
+    <div class="frow">
+      <div><label>Klant / Relatie</label><select id="modal-klant"><option>Janssen NV</option><option>De Clercq BVBA</option><option>Peeters Jan</option><option>Nieuw...</option></select></div>
+      <div><label>Datum</label><input type="date" id="modal-datum"></div>
+    </div>
+    <div class="ffull"><label>Omschrijving</label><textarea placeholder="Details..."></textarea></div>
+    <div style="padding:12px 14px;background:rgba(74,158,255,0.07);border:1px solid rgba(74,158,255,0.2);border-radius:8px;font-size:12px;color:var(--info);display:flex;align-items:flex-start;gap:8px">
+      <svg data-lucide="database" style="width:13px;height:13px;margin-top:1px;flex-shrink:0"></svg>
+      Dit item wordt opgeslagen in <strong style="margin:0 3px">Firestore</strong> onder de bijpassende collectie zodra Firebase geconfigureerd is.
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal()">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveModal()"><svg data-lucide="save"></svg>Opslaan in Firebase</button>
+    </div>
+  </div>
+</div>
+
+<!-- PROJECT DETAIL MODAL -->
+<div class="overlay" id="project-modal">
+  <div class="modal" style="width:560px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div>
+        <div style="font-family:'Outfit',sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.3px" id="pm-titel">Project</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="pm-klant">Klant</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="badge b-orange" id="pm-badge">In uitvoering</span>
+        <button onclick="document.getElementById('project-modal').classList.remove('open')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+      </div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Type werk</label><div id="pm-type" style="font-size:13px;padding:9px 0"></div></div>
+      <div><label>Contractwaarde</label><div id="pm-waarde" style="font-size:13px;font-weight:700;color:var(--accent2);padding:9px 0"></div></div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Startdatum</label><div id="pm-datum" style="font-size:13px;padding:9px 0"></div></div>
+      <div><label>Status</label><div id="pm-status" style="font-size:13px;padding:9px 0"></div></div>
+    </div>
+    <div style="margin-bottom:20px">
+      <label>Snelle acties</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Werkbon aangemaakt');document.getElementById('project-modal').classList.remove('open')"><svg data-lucide="clipboard-list"></svg>Werkbon</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Offerte geopend');document.getElementById('project-modal').classList.remove('open')"><svg data-lucide="file-text"></svg>Offerte</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Factuur aangemaakt');document.getElementById('project-modal').classList.remove('open')"><svg data-lucide="receipt"></svg>Factuur</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Project ingepland');document.getElementById('project-modal').classList.remove('open')"><svg data-lucide="calendar-days"></svg>Inplannen</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('project-modal').classList.remove('open')">Sluiten</button>
+      <button class="btn btn-primary" onclick="showNotif('Project opgeslagen');document.getElementById('project-modal').classList.remove('open')"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- KLANT DETAIL MODAL -->
+<div class="overlay" id="klant-modal">
+  <div class="modal" style="width:500px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div>
+        <div style="font-family:'Outfit',sans-serif;font-size:18px;font-weight:800" id="km-naam">Klant</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="km-type-loc">Type · Locatie</div>
+      </div>
+      <button onclick="document.getElementById('klant-modal').classList.remove('open')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>E-mailadres</label><div id="km-email" style="font-size:13px;padding:9px 0;color:var(--accent2)"></div></div>
+      <div><label>Telefoon</label><div id="km-tel" style="font-size:13px;padding:9px 0"></div></div>
+    </div>
+    <div class="frow" style="margin-bottom:18px">
+      <div><label>Aantal projecten</label><div id="km-projecten" style="font-size:22px;font-weight:700;font-family:Outfit;color:var(--accent)"></div></div>
+      <div><label>Totale omzet</label><div id="km-waarde" style="font-size:22px;font-weight:700;font-family:Outfit;color:var(--success)"></div></div>
+    </div>
+    <div style="margin-bottom:20px">
+      <label>Snelle acties</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Offerte aangemaakt');document.getElementById('klant-modal').classList.remove('open')"><svg data-lucide="file-text"></svg>Offerte opstellen</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('Factuur aangemaakt');document.getElementById('klant-modal').classList.remove('open')"><svg data-lucide="receipt"></svg>Factuur aanmaken</button>
+        <button class="btn btn-ghost btn-sm" onclick="showNotif('E-mail geopend');document.getElementById('klant-modal').classList.remove('open')"><svg data-lucide="mail"></svg>E-mail sturen</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('klant-modal').classList.remove('open')">Sluiten</button>
+      <button class="btn btn-primary" onclick="showNotif('Klantfiche opgeslagen');document.getElementById('klant-modal').classList.remove('open')"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- AD BEWERKEN MODAL -->
+<div class="overlay" id="ad-modal">
+  <div class="modal" style="width:520px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div class="modal-title" style="margin-bottom:0"><svg data-lucide="megaphone"></svg><span id="adm-titel">Advertentie bewerken</span></div>
+      <button onclick="document.getElementById('ad-modal').classList.remove('open')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Platform</label>
+        <select id="adm-platform"><option>Meta (Instagram + Facebook)</option><option>Google Search</option><option>Google Display</option><option>LinkedIn</option></select>
+      </div>
+      <div><label>Naam campagne</label><input type="text" id="adm-naam" placeholder="bv. Dakwerken regio Aalst"></div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Dagbudget (€)</label><input type="number" id="adm-budget" min="1" step="0.5" placeholder="10.00"></div>
+      <div><label>Status</label>
+        <select id="adm-status"><option value="actief">Actief</option><option value="gepauzeerd">Gepauzeerd</option><option value="gepland">Gepland</option></select>
+      </div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Startdatum</label><input type="date" id="adm-start"></div>
+      <div><label>Einddatum</label><input type="date" id="adm-einde"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:16px">
+      <label>Doelgroep / targeting</label>
+      <textarea id="adm-doelgroep" rows="2" placeholder="bv. Mannen 30-65, regio Aalst, interesse dakwerken..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('ad-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveAd()"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- CHECK-IN MODAL -->
+<div class="overlay" id="checkin-modal">
+  <div class="modal" style="width:420px">
+    <div class="modal-title"><svg data-lucide="log-in"></svg>Medewerker inchecken</div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Medewerker</label>
+        <select id="ci-naam"><option>Stan Crabbe</option><option>Kobe Martens</option><option>Luc Pieters</option><option>Niels Verhaegen</option><option>Jonas Claus</option></select>
+      </div>
+      <div><label>Tijd</label><input type="time" id="ci-tijd"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:14px">
+      <label>Project</label>
+      <select id="ci-project">
+        <option>Rooftile Aalst</option><option>Plat dak Aalst</option><option>Mansardedak Dendermonde</option><option>Leien dak Aalst-Zuid</option><option>Dakinspectie Merelbeke</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('checkin-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveCheckin()"><svg data-lucide="log-in"></svg>Inchecken</button>
+    </div>
+  </div>
+</div>
+
+<!-- WERKBON MODAL -->
+<div class="overlay" id="wb-modal">
+  <div class="modal" style="width:640px;max-width:95vw">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div>
+        <div style="font-family:'Outfit',sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.3px" id="wbm-nummer">WB-204</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="wbm-project">Rooftile Aalst</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="badge b-orange" id="wbm-badge">In behandeling</span>
+        <button onclick="closeWbModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+      </div>
+    </div>
+    <div class="frow" style="margin-bottom:16px">
+      <div><label>Project</label>
+        <select id="wbm-project-sel">
+          <option>Rooftile Aalst</option><option>Plat dak Aalst</option>
+          <option>Mansardedak Dendermonde</option><option>Dakinspectie Merelbeke</option>
+          <option>Leien dak Aalst-Zuid</option><option>Zinkwerk Wetteren</option>
+        </select>
+      </div>
+      <div><label>Datum</label><input type="date" id="wbm-datum"></div>
+    </div>
+    <div class="frow" style="margin-bottom:16px">
+      <div><label>Technieker(s)</label>
+        <select id="wbm-tech">
+          <option>Stan Crabbe</option><option>Kobe Martens</option>
+          <option>Luc Pieters</option><option>Niels Verhaegen</option><option>Jonas Claus</option>
+        </select>
+      </div>
+      <div><label>Gepresteerde uren</label><input type="number" id="wbm-uren" min="0" step="0.5" placeholder="0.0"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:16px">
+      <label>Werkbeschrijving</label>
+      <textarea id="wbm-beschrijving" rows="3" placeholder="Beschrijf de uitgevoerde werken..."></textarea>
+    </div>
+    <div style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <label style="margin:0">Gebruikte materialen</label>
+        <button class="btn btn-ghost btn-sm" onclick="addWbMateriaal()"><svg data-lucide="plus"></svg>Toevoegen</button>
+      </div>
+      <div id="wbm-materialen" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:16px">
+      <label>Opmerkingen / foto's</label>
+      <textarea id="wbm-opmerkingen" rows="2" placeholder="Bijkomende opmerkingen, schade, afwijkingen..."></textarea>
+    </div>
+    <div style="margin-bottom:20px">
+      <label>Handtekening klant</label>
+      <div style="background:var(--surf2);border:1px dashed var(--border);border-radius:8px;padding:10px;text-align:center">
+        <canvas id="wbm-canvas" width="560" height="90" style="display:block;margin:0 auto;cursor:crosshair;touch-action:none;border-radius:4px;background:#fff"></canvas>
+        <button class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px" onclick="clearSig()"><svg data-lucide="rotate-ccw"></svg>Wissen</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeWbModal()">Sluiten</button>
+      <button class="btn btn-ghost" onclick="setWbStatus('ingediend')" style="color:var(--info);border-color:var(--info)"><svg data-lucide="send"></svg>Indienen</button>
+      <button class="btn btn-primary" onclick="saveWb()"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- OFFERTE MODAL -->
+<div class="overlay" id="off-modal">
+  <div class="modal" style="width:700px;max-width:96vw">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div>
+        <div style="font-family:'Outfit',sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.3px" id="offm-nummer">O-2025-001</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="offm-datum-sub">Aangemaakt vandaag</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="badge b-blue" id="offm-badge">Concept</span>
+        <button onclick="closeOffertModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+      </div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Klant</label>
+        <select id="offm-klant">
+          <option>Janssen NV</option><option>De Clercq BVBA</option>
+          <option>Peeters Jan</option><option>Van den Berg</option>
+          <option>Koen De Boulle</option><option>Serge De Witte</option>
+          <option>Mertens BVBA</option><option>Nieuw...</option>
+        </select>
+      </div>
+      <div><label>Project / Locatie</label><input type="text" id="offm-project" placeholder="bv. Dakwerken Molenstraat 4, Aalst"></div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Datum offerte</label><input type="date" id="offm-datum"></div>
+      <div><label>Geldig tot</label><input type="date" id="offm-geldig"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:14px">
+      <label>Omschrijving werkzaamheden</label>
+      <textarea id="offm-omschr" rows="3" placeholder="Korte beschrijving van de uit te voeren werken..."></textarea>
+    </div>
+    <div style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <label style="margin:0;font-size:12px;font-weight:700;color:var(--text)">Offerteregels</label>
+        <button class="btn btn-ghost btn-sm" onclick="addOffertRegel()"><svg data-lucide="plus"></svg>Regel toevoegen</button>
+      </div>
+      <div style="background:var(--surf2);border-radius:8px;padding:10px;border:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:3fr 60px 80px 90px 28px;gap:6px;margin-bottom:6px">
+          <div style="font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;padding:0 10px">Omschrijving</div>
+          <div style="font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;text-align:center">Aantal</div>
+          <div style="font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;text-align:right">Eenheidsprijs</div>
+          <div style="font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;text-align:right">Totaal</div>
+          <div></div>
+        </div>
+        <div id="offm-regels" style="display:flex;flex-direction:column;gap:5px"></div>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:13px">
+        <div style="display:flex;gap:20px"><span style="color:var(--muted)">Subtotaal excl. BTW:</span><strong id="offm-subtotaal" style="min-width:80px;text-align:right">€ 0,00</strong></div>
+        <div style="display:flex;gap:20px;align-items:center">
+          <span style="color:var(--muted)">BTW %:</span>
+          <select id="offm-btw" onchange="berekenOffertTotaal()" style="width:80px;padding:4px 8px;font-size:12px"><option value="6" selected>6%</option><option value="21">21%</option></select>
+        </div>
+        <div style="display:flex;gap:20px"><span style="color:var(--muted)">BTW bedrag:</span><strong id="offm-btw-bedrag" style="min-width:80px;text-align:right">€ 0,00</strong></div>
+        <div style="display:flex;gap:20px;border-top:1px solid var(--border);padding-top:6px;margin-top:2px"><span style="font-weight:700">TOTAAL incl. BTW:</span><strong id="offm-totaal" style="min-width:80px;text-align:right;color:var(--accent2);font-size:15px">€ 0,00</strong></div>
+      </div>
+    </div>
+    <div class="ffull" style="margin-bottom:16px">
+      <label>Bijzondere voorwaarden / opmerkingen</label>
+      <textarea id="offm-opmerking" rows="2" placeholder="Betalingstermijn, garantie, uitsluiting..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeOffertModal()">Annuleren</button>
+      <button class="btn btn-ghost" style="color:var(--info);border-color:var(--info)" onclick="verstuurOfferte()"><svg data-lucide="send"></svg>Versturen</button>
+      <button class="btn btn-primary" onclick="saveOfferte()"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- PERSONEELSPLANNING MODAL -->
+<div class="overlay" id="pp-modal">
+  <div class="modal" style="width:480px">
+    <div class="modal-title"><svg data-lucide="calendar-check"></svg>Medewerker inplannen</div>
+    <div class="frow">
+      <div><label>Medewerker</label>
+        <select id="ppm-naam">
+          <option>Stan Crabbe</option><option>Kobe Martens</option>
+          <option>Luc Pieters</option><option>Niels Verhaegen</option><option>Jonas Claus</option>
+        </select>
+      </div>
+      <div><label>Project</label>
+        <select id="ppm-project">
+          <option>Rooftile Aalst</option><option>Plat dak Aalst</option>
+          <option>Mansardedak Dendermonde</option><option>Leien dak Aalst-Zuid</option><option>Zinkwerk Wetteren</option>
+        </select>
+      </div>
+    </div>
+    <div class="frow">
+      <div><label>Datum</label><input type="date" id="ppm-datum"></div>
+      <div><label>Uren gepland</label><input type="number" id="ppm-uren" min="1" max="12" step="0.5" value="8" placeholder="8"></div>
+    </div>
+    <div class="ffull">
+      <label>Opmerking</label>
+      <textarea id="ppm-opmerking" rows="2" placeholder="Taakomschrijving, aandachtspunten..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closePpModal()">Annuleren</button>
+      <button class="btn btn-primary" onclick="savePpPlanning()"><svg data-lucide="save"></svg>Inplannen</button>
+    </div>
+  </div>
+</div>
+
+<!-- VOORRAAD BEWERKEN MODAL -->
+<div class="overlay" id="voorraad-modal">
+  <div class="modal" style="width:440px">
+    <div class="modal-title"><svg data-lucide="package"></svg>Artikel bewerken</div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>Artikelnaam</label>
+      <input type="text" id="vm-naam" placeholder="Artikelnaam...">
+    </div>
+    <div class="frow" style="margin-bottom:13px">
+      <div><label>Huidige stock</label><input type="number" id="vm-stock" min="0" placeholder="0"></div>
+      <div><label>Minimum stock</label><input type="number" id="vm-min" min="0" placeholder="0"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>Leverancier</label>
+      <select id="vm-leverancier">
+        <option>Kramp</option><option>Deschacht</option><option>VanMarcke</option>
+        <option>Facq</option><option>Buderus</option><option>Viessmann</option><option>Rexel</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" style="color:var(--danger);border-color:var(--danger);margin-right:auto" onclick="showNotif('Artikel verwijderd');document.getElementById('voorraad-modal').classList.remove('open')"><svg data-lucide="trash-2"></svg>Verwijderen</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('voorraad-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveVoorraad()"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- FACTUUR DETAIL MODAL -->
+<div class="overlay" id="factuur-modal">
+  <div class="modal" style="width:500px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
+      <div>
+        <div style="font-family:'Outfit',sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.3px" id="fm-nr">F-2025-041</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px" id="fm-klant">Klant</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="badge b-orange" id="fm-badge">Verstuurd</span>
+        <button onclick="document.getElementById('factuur-modal').classList.remove('open')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1">×</button>
+      </div>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <div><label>Factuurdatum</label><div id="fm-datum" style="font-size:13px;padding:9px 0"></div></div>
+      <div><label>Vervaldatum</label><div id="fm-verval" style="font-size:13px;padding:9px 0"></div></div>
+    </div>
+    <div style="margin-bottom:20px;background:var(--surf2);border-radius:10px;padding:16px">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span style="color:var(--muted)">Subtotaal excl. BTW</span><span id="fm-sub"></span></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span style="color:var(--muted)">BTW 21%</span><span id="fm-btw"></span></div>
+      <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:700;border-top:1px solid var(--border);padding-top:10px;margin-top:4px"><span>Totaal incl. BTW</span><span id="fm-totaal" style="color:var(--accent2)"></span></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px">
+      <button class="btn btn-ghost btn-sm" onclick="showNotif('Factuur gedownload als PDF')"><svg data-lucide="download"></svg>PDF downloaden</button>
+      <button class="btn btn-ghost btn-sm" onclick="showNotif('Herinnering verstuurd')"><svg data-lucide="mail"></svg>Herinnering sturen</button>
+      <button class="btn btn-ghost btn-sm" id="fm-betaald-btn" onclick="markeerBetaald()"><svg data-lucide="check-circle"></svg>Markeer betaald</button>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('factuur-modal').classList.remove('open')">Sluiten</button>
+    </div>
+  </div>
+</div>
+
+<!-- BESTELLING MODAL -->
+<div class="overlay" id="bestelling-modal">
+  <div class="modal" style="width:500px">
+    <div class="modal-title"><svg data-lucide="shopping-cart"></svg><span id="bm-titel">Nieuwe bestelling</span></div>
+    <div class="frow" style="margin-bottom:13px">
+      <div><label>Leverancier</label>
+        <select id="bm-leverancier">
+          <option>Kramp</option><option>Deschacht</option><option>VanMarcke</option>
+          <option>Facq</option><option>Buderus</option><option>Rexel</option>
+        </select>
+      </div>
+      <div><label>Verwachte levering</label><input type="date" id="bm-datum"></div>
+    </div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>Artikelen</label>
+      <textarea id="bm-artikelen" rows="3" placeholder="bv. Dakpannen type B (100 st), EPDM folie 1.5mm (3 rollen)..."></textarea>
+    </div>
+    <div class="frow" style="margin-bottom:13px">
+      <div><label>Totaalbedrag (€)</label><input type="number" id="bm-bedrag" min="0" step="0.01" placeholder="0.00"></div>
+      <div><label>Status</label>
+        <select id="bm-status"><option value="concept">Concept</option><option value="bevestigd">Bevestigd</option><option value="onderweg">Onderweg</option></select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('bestelling-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveBestelling()"><svg data-lucide="save"></svg>Bestelling plaatsen</button>
+    </div>
+  </div>
+</div>
+
+<!-- GEBRUIKER MODAL -->
+<div class="overlay" id="gebruiker-modal">
+  <div class="modal" style="width:420px">
+    <div class="modal-title"><svg data-lucide="user"></svg>Gebruiker bewerken</div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>Naam</label>
+      <input type="text" id="gm-naam" placeholder="Volledige naam">
+    </div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>E-mailadres</label>
+      <input type="email" id="gm-email" placeholder="naam@aalsterstedakwerken.be">
+    </div>
+    <div class="frow" style="margin-bottom:13px">
+      <div><label>Rol</label>
+        <select id="gm-rol">
+          <option>Zaakvoerder</option>
+          <option>Technieker</option>
+          <option>Administratie</option>
+          <option>Planner</option>
+        </select>
+      </div>
+      <div><label>Status</label>
+        <select id="gm-status">
+          <option value="actief">Actief</option>
+          <option value="inactief">Inactief</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" style="color:var(--danger);border-color:var(--danger);margin-right:auto" onclick="showNotif('Toegang ingetrokken');document.getElementById('gebruiker-modal').classList.remove('open')"><svg data-lucide="user-x"></svg>Toegang intrekken</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('gebruiker-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="saveGebruiker()"><svg data-lucide="save"></svg>Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- UITNODIGEN MODAL -->
+<div class="overlay" id="uitnodiging-modal">
+  <div class="modal" style="width:400px">
+    <div class="modal-title"><svg data-lucide="user-plus"></svg>Gebruiker uitnodigen</div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>E-mailadres</label>
+      <input type="email" id="ui-email" placeholder="naam@bedrijf.be">
+    </div>
+    <div class="ffull" style="margin-bottom:13px">
+      <label>Rol toewijzen</label>
+      <select id="ui-rol">
+        <option>Technieker</option>
+        <option>Planner</option>
+        <option>Administratie</option>
+        <option>Zaakvoerder</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="document.getElementById('uitnodiging-modal').classList.remove('open')">Annuleren</button>
+      <button class="btn btn-primary" onclick="verstuurUitnodiging()"><svg data-lucide="send"></svg>Uitnodiging versturen</button>
+    </div>
+  </div>
+</div>
+
+<div class="notif" id="notif"></div>
+
+<script>
+  // Init Lucide icons
+  lucide.createIcons();
+
+  // ── SIDEBAR TOGGLE (MOBIEL) ───────────────────────────────────────────────
+  function toggleSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebar-overlay');
+    const isOpen = sidebar.classList.contains('open');
+    if (isOpen) {
+      closeSidebar();
+    } else {
+      sidebar.classList.add('open');
+      overlay.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+  }
+
+  function closeSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-overlay').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  // Navigatie
+  const pageTitles = {
+    dashboard:'Dashboard', projecten:'Projecten', planning:'Planning',
+    werkbonnen:'Werkbonnen', voorraad:'Voorraad', crm:'Klanten',
+    offertes:'Offertes', facturatie:'Facturatie', aankopen:'Aankopen',
+    contentkalender:'Contentkalender', advertenties:'Ad Manager',
+    tijdregistratie:'Tijdregistratie', service:'Service & Onderhoud', personeelsplanning:'Personeelsplanning',
+    instellingen:'Instellingen'
+  };
+
+  function goTo(page, el) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    document.getElementById('page-' + page).classList.add('active');
+    if (el) el.classList.add('active');
+    document.getElementById('page-title').textContent = pageTitles[page] || page;
+    lucide.createIcons();
+    // Sluit sidebar op mobiel na navigatie
+    if (window.innerWidth <= 768) closeSidebar();
+  }
+
+  // Modal
+  function openModal(type) {
+    if (type) {
+      document.getElementById('modal-type').value =
+        type === 'werkbon' ? 'Werkbon' :
+        type === 'klant'   ? 'Klant' :
+        type === 'factuur' ? 'Factuur' :
+        type === 'post'    ? 'Post' :
+        type === 'artikel' ? 'Artikel' : 'Project';
+      document.getElementById('modal-title-text').textContent =
+        type === 'post'    ? 'Nieuwe post' :
+        type === 'artikel' ? 'Nieuw artikel' :
+        type === 'werkbon' ? 'Nieuwe werkbon' :
+        type === 'klant'   ? 'Nieuwe klant' :
+        type === 'factuur' ? 'Nieuwe factuur' :
+        'Nieuw project';
+    }
+    document.getElementById('modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function closeModal() { document.getElementById('modal').classList.remove('open'); }
+
+  async function saveModal() {
+    const naam  = document.getElementById('modal-naam').value || 'Nieuw item';
+    const type  = document.getElementById('modal-type').value.toLowerCase();
+    const klant = document.getElementById('modal-klant').value;
+    const datum = document.getElementById('modal-datum').value;
+
+    // Veilige mapping van type naar Firestore-collectienaam
+    const colMap = {
+      project: 'projecten', werkbon: 'werkbonnen', klant: 'klanten',
+      factuur: 'facturen', post: 'contentposts', artikel: 'voorraad'
+    };
+    const col = colMap[type] || type + 'en';
+
+    closeModal();
+    if (window.fbAdd) {
+      try {
+        await window.fbAdd(col, { naam, klant, datum, status: 'nieuw' });
+        showNotif('Opgeslagen in Firebase: ' + naam);
+      } catch(e) {
+        showNotif('Demo: ' + naam + ' aangemaakt (Firebase nog niet actief)');
+      }
+    } else {
+      showNotif('Demo: ' + naam + ' aangemaakt');
+    }
+  }
+
+  // Notificatie
+  function showNotif(msg) {
+    const n = document.getElementById('notif');
+    n.textContent = '✓ ' + msg;
+    n.style.display = 'block';
+    setTimeout(() => n.style.display = 'none', 2800);
+  }
+
+  // Demo data render stubs (worden overschreven door Firebase)
+  function renderProjecten(data) { if (data.length) showNotif(data.length + ' projecten geladen'); }
+  function renderKlanten(data) {}
+  function renderFacturen(data) {}
+  function renderWerkbonnen(data) {}
+  function renderVoorraad(data) {}
+  function renderContent(data) {}
+  function renderAdvertenties(data) {}
+  function loadAllDataDemo() { showNotif('Verbinding met Firebase wordt geprobeerd...'); }
+
+  // ── PLANNING KALENDER ─────────────────────────────────────────────────────
+
+  // Projecten & events gekoppeld aan data
+  const planningEvents = [
+    { date:'2025-04-07', type:'project',  label:'Rooftile Aalst — start',        kleur:'var(--accent)' },
+    { date:'2025-04-08', type:'project',  label:'Rooftile Aalst',                 kleur:'var(--accent)' },
+    { date:'2025-04-09', type:'project',  label:'Rooftile Aalst',                 kleur:'var(--accent)' },
+    { date:'2025-04-10', type:'werkbon',  label:'WB-202 Mansardedak',            kleur:'var(--success)' },
+    { date:'2025-04-10', type:'levering', label:'Levering VanMarcke (zink)',      kleur:'#fb923c' },
+    { date:'2025-04-11', type:'werkbon',  label:'WB-201 Dakinspectie Merelbeke', kleur:'var(--success)' },
+    { date:'2025-04-14', type:'project',  label:'Plat dak Aalst — hervatten',    kleur:'var(--accent)' },
+    { date:'2025-04-14', type:'werkbon',  label:'WB-203 Plat dak Aalst',         kleur:'var(--success)' },
+    { date:'2025-04-15', type:'inspectie',label:'Inspectie Janssen NV',          kleur:'var(--info)' },
+    { date:'2025-04-15', type:'werkbon',  label:'WB-204 Rooftile Aalst',          kleur:'var(--success)' },
+    { date:'2025-04-17', type:'levering', label:'Levering Kramp (dakpannen)',     kleur:'#fb923c' },
+    { date:'2025-04-18', type:'inspectie',label:'Service Janssen NV',            kleur:'var(--info)' },
+    { date:'2025-04-18', type:'levering', label:'Levering Deschacht (EPDM)',      kleur:'#fb923c' },
+    { date:'2025-04-22', type:'project',  label:'Mansardedak Dendermonde',        kleur:'var(--accent)' },
+    { date:'2025-04-22', type:'inspectie',label:'Service Van den Berg',           kleur:'var(--info)' },
+    { date:'2025-04-25', type:'project',  label:'Mansardedak Dendermonde',        kleur:'var(--accent)' },
+    { date:'2025-04-25', type:'deadline', label:'Deadline offerte Nieuwbouw Merelbeke', kleur:'var(--danger)' },
+    { date:'2025-04-30', type:'deadline', label:'Deadline factuur F-2025-041',   kleur:'var(--danger)' },
+    { date:'2025-05-05', type:'project',  label:'Leien dak Aalst-Zuid — start',   kleur:'var(--accent)' },
+    { date:'2025-05-12', type:'inspectie',label:'Jaarlijkse inspectie De Clercq',kleur:'var(--info)' },
+    { date:'2025-05-20', type:'deadline', label:'Deadline offerte VME Gent',     kleur:'var(--danger)' },
+    { date:'2025-03-20', type:'project',  label:'Zinkwerk Wetteren — afgerond',  kleur:'var(--accent)' },
+    { date:'2025-03-28', type:'werkbon',  label:'WB-199 Wetteren',               kleur:'var(--success)' },
+  ];
+
+  const MAANDEN = ['Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December'];
+  const today   = new Date();
+  let calYear   = today.getFullYear();
+  let calMonth  = today.getMonth(); // 0-based
+
+  function eventsForDate(y, m, d) {
+    const key = `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    return planningEvents.filter(e => e.date === key);
+  }
+
+  function buildCal() {
+    const grid  = document.getElementById('cal-grid');
+    const label = document.getElementById('cal-month-label');
+    label.textContent = MAANDEN[calMonth] + ' ' + calYear;
+
+    const firstDay = new Date(calYear, calMonth, 1).getDay(); // 0=zo
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    // Maandag = 0 offset
+    const startOffset = (firstDay === 0) ? 6 : firstDay - 1;
+
+    // Dagen vorige maand opvullen
+    const prevDays = new Date(calYear, calMonth, 0).getDate();
+    let html = '';
+    for (let i = startOffset - 1; i >= 0; i--) {
+      html += `<div class="cal-day other"><div class="cal-num">${prevDays - i}</div></div>`;
+    }
+
+    // Dagen deze maand
+    for (let d = 1; d <= daysInMonth; d++) {
+      const isToday = (d === today.getDate() && calMonth === today.getMonth() && calYear === today.getFullYear());
+      const evs = eventsForDate(calYear, calMonth, d);
+      // Max 3 event-labels tonen in cel, rest als dot
+      const visible = evs.slice(0, 2);
+      const extra   = evs.length - visible.length;
+      html += `<div class="cal-day${isToday ? ' today' : ''}" onclick="showDayDetail(${d})">
+        <div class="cal-num">${d}</div>
+        ${visible.map(e => `<div style="background:${e.kleur};border-radius:3px;padding:1px 4px;font-size:9px;color:#fff;font-weight:600;margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${e.label}</div>`).join('')}
+        ${extra > 0 ? `<div style="font-size:9px;color:var(--muted);margin-top:1px">+${extra} meer</div>` : ''}
+      </div>`;
+    }
+
+    // Resterende cellen volgende maand
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+    const trailingDays = totalCells - startOffset - daysInMonth;
+    for (let d = 1; d <= trailingDays; d++) {
+      html += `<div class="cal-day other"><div class="cal-num">${d}</div></div>`;
+    }
+
+    grid.innerHTML = html;
+    lucide.createIcons();
+  }
+
+  function calNav(dir) {
+    calMonth += dir;
+    if (calMonth > 11) { calMonth = 0; calYear++; }
+    if (calMonth < 0)  { calMonth = 11; calYear--; }
+    document.getElementById('cal-detail').style.display = 'none';
+    buildCal();
+  }
+
+  function calToday() {
+    calYear  = today.getFullYear();
+    calMonth = today.getMonth();
+    buildCal();
+    showDayDetail(today.getDate());
+  }
+
+  function showDayDetail(d) {
+    const evs    = eventsForDate(calYear, calMonth, d);
+    const panel  = document.getElementById('cal-detail');
+    const title  = document.getElementById('cal-detail-title');
+    const body   = document.getElementById('cal-detail-body');
+    const dagen  = ['zondag','maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag'];
+    const datum  = new Date(calYear, calMonth, d);
+    title.textContent = dagen[datum.getDay()] + ' ' + d + ' ' + MAANDEN[calMonth].toLowerCase();
+    if (evs.length === 0) {
+      body.innerHTML = '<span style="color:var(--muted)">Geen items gepland.</span>';
+    } else {
+      body.innerHTML = evs.map(e => `
+        <div style="display:flex;align-items:flex-start;gap:7px;margin-bottom:8px;padding:7px 8px;background:var(--surf2);border-radius:7px;border-left:3px solid ${e.kleur}">
+          <div>
+            <div style="font-size:11px;font-weight:600;color:var(--text)">${e.label}</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:1px;text-transform:capitalize">${e.type}</div>
+          </div>
+        </div>`).join('');
+    }
+    panel.style.display = 'block';
+    lucide.createIcons();
+  }
+
+  function openPlanModal() {
+    // Hergebruik bestaande modal met type 'project'
+    document.getElementById('modal-type').value = 'Project';
+    document.getElementById('modal-title-text').textContent = 'Item inplannen';
+    document.getElementById('modal-datum').valueAsDate = new Date(calYear, calMonth, today.getDate());
+    document.getElementById('modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+
+  // ── WERKBONNEN ────────────────────────────────────────────────────────────
+  // wbData wordt geladen via laadPersistentieData() → lsLoad('werkbonnen', WB_DEFAULTS)
+  let wbData = []; // tijdelijk leeg, wordt gevuld bij DOMContentLoaded
+
+  let wbFilterActief = 'alle';
+  let wbHuidige = null;
+
+  function renderWbTabel(filter) {
+    const tbody = document.getElementById('wb-tbody');
+    const rijen = filter === 'alle' ? wbData : wbData.filter(w => w.status === filter);
+    const badgeMap = {
+      'in behandeling': 'b-orange', ingediend: 'b-blue',
+      goedgekeurd: 'b-green', gefactureerd: 'b-gray'
+    };
+    const labelMap = {
+      'in behandeling': 'In behandeling', ingediend: 'Ingediend',
+      goedgekeurd: 'goedgekeurd', gefactureerd: 'Gefactureerd'
+    };
+    if (!rijen.length) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--muted);font-size:13px"><svg data-lucide="clipboard-list" style="width:28px;height:28px;margin-bottom:8px;display:block;margin-left:auto;margin-right:auto;opacity:0.4"></svg>Geen werkbonnen gevonden voor dit filter.</td></tr>`;
+      lucide.createIcons();
+      return;
+    }
+    tbody.innerHTML = rijen.map(w => {
+      const initials = w.technici.map((t,i) => {
+        const cls = ['av-a','av-b','av-g'][i % 3];
+        return `<span class="av ${cls}">${t[0]}</span>`;
+      }).join('');
+      const matLabel = w.materiaal.length ? w.materiaal.length + ' artikel' + (w.materiaal.length > 1 ? 'en' : '') : '<span style="color:var(--muted)">—</span>';
+      const d = new Date(w.datum);
+      const datumStr = d.getDate() + ' ' + ['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'][d.getMonth()];
+      return `<tr>
+        <td style="padding-left:20px;font-weight:700;color:var(--accent2)">${w.id}</td>
+        <td>${w.project}</td>
+        <td><div style="display:flex">${initials}</div></td>
+        <td>${datumStr}</td>
+        <td>${w.uren}u</td>
+        <td>${matLabel}</td>
+        <td><span class="badge ${badgeMap[w.status]}" style="text-transform:capitalize">${w.status}</span></td>
+        <td><button class="btn btn-ghost btn-sm" onclick="openWbModal('${w.id}')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg>Open</button></td>
+      </tr>`;
+    }).join('');
+    lucide.createIcons();
+  }
+
+  function filterWb(filter, el) {
+    wbFilterActief = filter;
+    document.querySelectorAll('.wb-filter').forEach(b => b.classList.remove('active-filter'));
+    el.classList.add('active-filter');
+    renderWbTabel(filter);
+  }
+
+  function openWbModal(id) {
+    const wb = wbData.find(w => w.id === id);
+    if (!wb) return;
+    wbHuidige = wb;
+
+    document.getElementById('wbm-nummer').textContent = wb.id;
+    document.getElementById('wbm-project').textContent = wb.project;
+    document.getElementById('wbm-project-sel').value = wb.project;
+    document.getElementById('wbm-datum').value = wb.datum;
+    document.getElementById('wbm-tech').value = wb.technici[0];
+    document.getElementById('wbm-uren').value = wb.uren;
+    document.getElementById('wbm-beschrijving').value = wb.beschrijving;
+    document.getElementById('wbm-opmerkingen').value = wb.opmerkingen;
+
+    const badgeMap = { 'in behandeling':'b-orange', ingediend:'b-blue', goedgekeurd:'b-green', gefactureerd:'b-gray' };
+    const badge = document.getElementById('wbm-badge');
+    badge.className = 'badge ' + (badgeMap[wb.status] || 'b-gray');
+    badge.textContent = wb.status.charAt(0).toUpperCase() + wb.status.slice(1);
+
+    renderWbMaterialen(wb.materiaal);
+    clearSig();
+
+    document.getElementById('wb-modal').classList.add('open');
+    initSig();
+    lucide.createIcons();
+  }
+
+  function renderWbMaterialen(lijst) {
+    const container = document.getElementById('wbm-materialen');
+    if (lijst.length === 0) {
+      container.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:6px 0">Nog geen materialen toegevoegd.</div>';
+      return;
+    }
+    container.innerHTML = lijst.map((m, i) => `
+      <div style="display:grid;grid-template-columns:1fr 70px 60px 28px;gap:6px;align-items:center">
+        <input type="text" value="${m.omschr}" placeholder="Materiaal..." onchange="wbHuidige.materiaal[${i}].omschr=this.value" style="font-size:12px;padding:6px 10px">
+        <input type="number" value="${m.aantal}" min="0" onchange="wbHuidige.materiaal[${i}].aantal=+this.value" style="font-size:12px;padding:6px 8px;text-align:right">
+        <input type="text" value="${m.eenheid}" placeholder="st/m/L" onchange="wbHuidige.materiaal[${i}].eenheid=this.value" style="font-size:12px;padding:6px 8px">
+        <button onclick="removeWbMateriaal(${i})" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:16px;line-height:1;padding:0">×</button>
+      </div>`).join('');
+  }
+
+  function addWbMateriaal() {
+    if (!wbHuidige) return;
+    wbHuidige.materiaal.push({ omschr:'', aantal:1, eenheid:'st' });
+    renderWbMaterialen(wbHuidige.materiaal);
+  }
+
+  function removeWbMateriaal(i) {
+    if (!wbHuidige) return;
+    wbHuidige.materiaal.splice(i, 1);
+    renderWbMaterialen(wbHuidige.materiaal);
+  }
+
+  function setWbStatus(status) {
+    if (!wbHuidige) return;
+    wbHuidige.status = status;
+    const badgeMap = { 'in behandeling':'b-orange', ingediend:'b-blue', goedgekeurd:'b-green', gefactureerd:'b-gray' };
+    const badge = document.getElementById('wbm-badge');
+    badge.className = 'badge ' + (badgeMap[status] || 'b-gray');
+    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    lsSave('werkbonnen', wbData);
+    showNotif('Status gewijzigd naar: ' + status);
+  }
+
+  function saveWb() {
+    if (!wbHuidige) return;
+    wbHuidige.beschrijving = document.getElementById('wbm-beschrijving').value;
+    wbHuidige.opmerkingen  = document.getElementById('wbm-opmerkingen').value;
+    wbHuidige.uren         = +document.getElementById('wbm-uren').value;
+    wbHuidige.project      = document.getElementById('wbm-project-sel').value;
+    wbHuidige.datum        = document.getElementById('wbm-datum').value;
+    lsSave('werkbonnen', wbData);
+    renderWbTabel(wbFilterActief);
+    showNotif(wbHuidige.id + ' opgeslagen');
+    closeWbModal();
+  }
+
+  function closeWbModal() {
+    document.getElementById('wb-modal').classList.remove('open');
+    wbHuidige = null;
+  }
+
+  // Handtekening canvas — init via openWbModal zodat canvas zeker bestaat
+  let sigCtx = null, sigDrawing = false;
+
+  function initSig() {
+    const canvas = document.getElementById('wbm-canvas');
+    if (!canvas) return;
+    // Reset context zodat het bij elk openen opnieuw geïnitialiseerd wordt
+    sigCtx = canvas.getContext('2d');
+    sigCtx.strokeStyle = '#1a1a2e';
+    sigCtx.lineWidth = 2;
+    sigCtx.lineCap = 'round';
+    // Verwijder bestaande listeners door canvas te vervangen met een kloon
+    const fresh = canvas.cloneNode(true);
+    canvas.parentNode.replaceChild(fresh, canvas);
+    const c = document.getElementById('wbm-canvas');
+    sigCtx = c.getContext('2d');
+    sigCtx.strokeStyle = '#1a1a2e';
+    sigCtx.lineWidth = 2;
+    sigCtx.lineCap = 'round';
+    sigDrawing = false;
+    const pos = (e) => {
+      const r = c.getBoundingClientRect();
+      const src = e.touches ? e.touches[0] : e;
+      return { x: src.clientX - r.left, y: src.clientY - r.top };
+    };
+    c.addEventListener('mousedown',  e => { sigDrawing=true; const p=pos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x,p.y); });
+    c.addEventListener('mousemove',  e => { if(!sigDrawing) return; const p=pos(e); sigCtx.lineTo(p.x,p.y); sigCtx.stroke(); });
+    c.addEventListener('mouseup',    () => sigDrawing=false);
+    c.addEventListener('mouseleave', () => sigDrawing=false);
+    c.addEventListener('touchstart', e => { e.preventDefault(); sigDrawing=true; const p=pos(e); sigCtx.beginPath(); sigCtx.moveTo(p.x,p.y); });
+    c.addEventListener('touchmove',  e => { e.preventDefault(); if(!sigDrawing) return; const p=pos(e); sigCtx.lineTo(p.x,p.y); sigCtx.stroke(); });
+    c.addEventListener('touchend',   () => sigDrawing=false);
+  }
+
+  function clearSig() {
+    const canvas = document.getElementById('wbm-canvas');
+    if (canvas && sigCtx) sigCtx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+
+  // ── INSTELLINGEN ──────────────────────────────────────────────────────────
+
+  function initInstellingen() {
+    const badge = document.getElementById('fb-status-badge');
+    const modus = document.getElementById('cfg-modus');
+    if (fbConfigured) {
+      if (badge) { badge.style.background='rgba(52,211,153,0.12)'; badge.style.color='var(--success)'; badge.textContent='Verbonden'; }
+      if (modus) modus.textContent = 'Live (Firebase actief)';
+    }
+    const saved = localStorage.getItem('dakpro_fb_config');
+    if (saved) {
+      try {
+        const c = JSON.parse(saved);
+        document.getElementById('cfg-apikey').value     = c.apiKey     || '';
+        document.getElementById('cfg-authdomain').value = c.authDomain || '';
+        document.getElementById('cfg-projectid').value  = c.projectId  || '';
+        document.getElementById('cfg-bucket').value     = c.storageBucket || '';
+        document.getElementById('cfg-senderid').value   = c.messagingSenderId || '';
+        document.getElementById('cfg-appid').value      = c.appId      || '';
+      } catch(e) {}
+    }
+  }
+
+  function saveFbConfig() {
+    const config = {
+      apiKey:            document.getElementById('cfg-apikey').value.trim(),
+      authDomain:        document.getElementById('cfg-authdomain').value.trim(),
+      projectId:         document.getElementById('cfg-projectid').value.trim(),
+      storageBucket:     document.getElementById('cfg-bucket').value.trim(),
+      messagingSenderId: document.getElementById('cfg-senderid').value.trim(),
+      appId:             document.getElementById('cfg-appid').value.trim(),
+    };
+    if (!config.apiKey || !config.projectId) {
+      showCfgFeedback('Vul minstens API Key en Project ID in.', 'danger');
+      return;
+    }
+    localStorage.setItem('dakpro_fb_config', JSON.stringify(config));
+    showCfgFeedback('Configuratie opgeslagen. Herlaad de pagina om Firebase te activeren.', 'success');
+  }
+
+  function testFbConfig() {
+    const key = document.getElementById('cfg-apikey').value.trim();
+    if (!key || key === 'JOUW_API_KEY') {
+      showCfgFeedback('Geen geldige API Key ingevuld.', 'danger');
+      return;
+    }
+    showCfgFeedback('Verbinding testen… (vereist actieve Firebase-configuratie en herlaad)', 'info');
+  }
+
+  function saveBedrijf() {
+    showNotif('Bedrijfsgegevens opgeslagen');
+  }
+
+  function showCfgFeedback(msg, type) {
+    const el = document.getElementById('cfg-feedback');
+    const colors = { success: 'var(--success)', danger: 'var(--danger)', info: 'var(--info)' };
+    el.style.color = colors[type] || 'var(--text)';
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+
+  // ══════════════════════════════════════════════════════════════════
+  // PERSISTENTIE — localStorage (demo-modus zonder Firebase)
+  // ══════════════════════════════════════════════════════════════════
+
+  const LS_PREFIX = 'dakpro_';
+
+  function lsSave(key, data) {
+    try { localStorage.setItem(LS_PREFIX + key, JSON.stringify(data)); } catch(e) {}
+  }
+
+  function lsLoad(key, fallback) {
+    try {
+      const raw = localStorage.getItem(LS_PREFIX + key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch(e) { return fallback; }
+  }
+
+  function lsClear(key) {
+    try { localStorage.removeItem(LS_PREFIX + key); } catch(e) {}
+  }
+
+  // Demo-defaults (worden maar één keer geladen als er nog niets in localStorage zit)
+  const WB_DEFAULTS = [
+    { id:'WB-204', project:'Rooftile Aalst', technici:['Stan Crabbe','Kobe Martens'], datum:'2025-04-15', uren:8, materiaal:[{omschr:'Dakpannen type B',aantal:24,eenheid:'st'},{omschr:'Hechtmortel',aantal:2,eenheid:'zak'}], beschrijving:'Vervanging beschadigde dakpannen noordzijde.', opmerkingen:'Kleine scheur in dakgoot gemeld aan klant.', status:'in behandeling' },
+    { id:'WB-203', project:'Plat dak Aalst', technici:['Stan Crabbe'], datum:'2025-04-14', uren:6, materiaal:[{omschr:'EPDM folie 1.5mm',aantal:1,eenheid:'rol'}], beschrijving:'EPDM afdichting vernieuwd.', opmerkingen:'', status:'goedgekeurd' },
+    { id:'WB-202', project:'Mansardedak Dendermonde', technici:['Luc Pieters','Niels Verhaegen'], datum:'2025-04-12', uren:10, materiaal:[{omschr:'Leien 30×20',aantal:120,eenheid:'st'}], beschrijving:'Vervanging leien voorzijde mansardedak.', opmerkingen:'Dakvenster vraagt extra aandacht.', status:'ingediend' },
+    { id:'WB-201', project:'Dakinspectie Merelbeke', technici:['Stan Crabbe'], datum:'2025-04-11', uren:2, materiaal:[], beschrijving:'Jaarlijkse dakinspectie uitgevoerd.', opmerkingen:'Geen kritieke gebreken.', status:'gefactureerd' },
+  ];
+
+  const OFF_DEFAULTS = [
+    { id:'O-2025-028', klant:'Janssen NV', project:'Dakwerken Kasteelstraat 12, Aalst', datum:'2025-04-01', geldig:'2025-05-01', status:'goedgekeurd', omschr:'Volledige dakrenovatie met leien en zinken goten.', regels:[{omschr:'Leien dak vernieuwen (50m²)',aantal:50,eprijs:85},{omschr:'Zinken goten plaatsen (12 lm)',aantal:12,eprijs:95},{omschr:'Onderdak + isolatie',aantal:1,eprijs:2200}], btw:21, opmerking:'' },
+    { id:'O-2025-029', klant:'Peeters Jan', project:'Dakvernieuwing Aalst-Noord', datum:'2025-04-08', geldig:'2025-05-08', status:'verstuurd', omschr:'EPDM plat dak inclusief isolatie.', regels:[{omschr:'EPDM afdichting (80m²)',aantal:80,eprijs:45},{omschr:'PIR isolatie 80mm',aantal:80,eprijs:22},{omschr:'Randafwerking zink',aantal:1,eprijs:650}], btw:21, opmerking:'Inclusief 10 jaar garantie.' },
+    { id:'O-2025-030', klant:'De Clercq BVBA', project:'Hellend dak Lokeren', datum:'2025-04-10', geldig:'2025-05-10', status:'concept', omschr:'Herstelling en vervanging beschadigde pannen.', regels:[{omschr:'Dakpannen vervangen (120st)',aantal:120,eprijs:18},{omschr:'Voegwerk herstellen',aantal:1,eprijs:400}], btw:21, opmerking:'' },
+    { id:'O-2025-031', klant:'Van den Berg', project:'Mansardedak Dendermonde', datum:'2025-03-20', geldig:'2025-04-20', status:'verloren', omschr:'Mansardedak volledig heropbouwen.', regels:[{omschr:'Mansar constructie',aantal:1,eprijs:12000}], btw:21, opmerking:'' },
+    { id:'O-2025-032', klant:'Janssen NV', project:'Zonnepanelen ondersteuning Ninove', datum:'2025-04-14', geldig:'2025-05-14', status:'verstuurd', omschr:'Dakversterking voor zonnepanelen.', regels:[{omschr:'Constructiewerk dakversterking',aantal:1,eprijs:3800},{omschr:'Waterdichting rondom',aantal:1,eprijs:600}], btw:21, opmerking:'' },
+  ];
+
+  const PP_DEFAULTS = [
+    { naam:'Stan Crabbe', datum:'2025-04-16', status:'ingepland', project:'Rooftile Aalst', uren:8, opmerking:'' },
+    { naam:'Kobe Martens', datum:'2025-04-16', status:'ingepland', project:'Rooftile Aalst', uren:8, opmerking:'' },
+    { naam:'Luc Pieters', datum:'2025-04-16', status:'ingepland', project:'Mansardedak Dendermonde', uren:8, opmerking:'' },
+    { naam:'Jonas Claus', datum:'2025-04-16', status:'verlof', project:'', uren:0, opmerking:'Vakantie' },
+    { naam:'Stan Crabbe', datum:'2025-04-17', status:'ingepland', project:'Plat dak Aalst', uren:8, opmerking:'' },
+  ];
+
+  const TODO_DEFAULTS = [
+    { tekst:'Materiaal bestellen Kramp', gedaan:true },
+    { tekst:'Werkbon WB-205 vervolledigen', gedaan:false },
+    { tekst:'Offerte opmaken Peeters', gedaan:false },
+    { tekst:'Instagram post plannen', gedaan:false },
+  ];
+
+  // Data laden vanuit localStorage (met demo-defaults als fallback)
+  function laadPersistentieData() {
+    wbData  = lsLoad('werkbonnen', WB_DEFAULTS);
+    offData = lsLoad('offertes',   OFF_DEFAULTS);
+    ppEvents = lsLoad('ppEvents',  PP_DEFAULTS);
+    ppLog    = lsLoad('ppLog',     [{ naam:'Jonas Claus', van:'2025-04-14', tot:'2025-04-18', status:'verlof', opmerking:'Geplande vakantie' }]);
+    renderTodos();
+  }
+
+  // Todo's renderen vanuit localStorage
+  function renderTodos() {
+    const todos = lsLoad('todos', TODO_DEFAULTS);
+    const lijst = document.getElementById('todo-lijst');
+    if (!lijst) return;
+    lijst.innerHTML = todos.map((t, i) => `
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 0;${i < todos.length-1 ? 'border-bottom:1px solid var(--border)' : ''}">
+        <input type="checkbox" ${t.gedaan ? 'checked' : ''} onchange="toggleTodoLS(${i},this)">
+        <span style="${t.gedaan ? 'text-decoration:line-through;color:var(--muted)' : ''}">${t.tekst}</span>
+      </div>`).join('');
+  }
+
+  function toggleTodoLS(idx, cb) {
+    const todos = lsLoad('todos', TODO_DEFAULTS);
+    todos[idx].gedaan = cb.checked;
+    lsSave('todos', todos);
+    renderTodos();
+    if (cb.checked) showNotif('Taak afgevinkt ✓');
+  }
+
+  // Bedrijfsgegevens laden
+  function laadBedrijfsgegevens() {
+    const bd = lsLoad('bedrijf', {});
+    const velden = ['bedrijf','btw','adres','tel','email','website'];
+    velden.forEach(v => {
+      const el = document.getElementById('cfg-' + v);
+      if (el && bd[v]) el.value = bd[v];
+    });
+  }
+
+  // ── HOOKS OP BESTAANDE SAVE-FUNCTIES ─────────────────────────────────────
+
+  // Persistentie wordt direct afgehandeld in de originele functies (zie lsSave-aanroepen aldaar)
+
+  // Bedrijfsgegevens opslaan
+  function saveBedrijf() {
+    const bd = {};
+    ['bedrijf','btw','adres','tel','email','website'].forEach(v => {
+      const el = document.getElementById('cfg-' + v);
+      if (el) bd[v] = el.value;
+    });
+    lsSave('bedrijf', bd);
+    showNotif('Bedrijfsgegevens opgeslagen');
+  }
+
+  // Reset-knop: alles wissen en terug naar demo-defaults
+  function resetDemoData() {
+    if (!confirm('Alle lokaal opgeslagen data verwijderen en terugzetten naar demo-inhoud?')) return;
+    ['werkbonnen','offertes','ppEvents','ppLog','todos','bedrijf'].forEach(k => lsClear(k));
+    wbData   = JSON.parse(JSON.stringify(WB_DEFAULTS));
+    offData  = JSON.parse(JSON.stringify(OFF_DEFAULTS));
+    ppEvents = JSON.parse(JSON.stringify(PP_DEFAULTS));
+    ppLog    = [];
+    renderWbTabel('alle');
+    renderOffTabel('alle');
+    buildPpGrid();
+    renderPpLog();
+    renderTodos();
+    showNotif('Demo-data hersteld');
+  }
+
+  // ── CENTRALE INIT ─────────────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', () => {
+    // Persistente data laden (overschrijft demo-defaults als er localStorage-data is)
+    laadPersistentieData();
+    laadBedrijfsgegevens();
+
+    // Event listeners die DOM vereisen
+    document.getElementById('wb-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeWbModal(); });
+    document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+
+    // Filter-stijl injecteren
+    document.head.insertAdjacentHTML('beforeend', `<style>.active-filter{background:rgba(59,130,246,0.15)!important;color:var(--accent2)!important;border-color:var(--accent)!important;} .proj-tab{transition:all 0.13s;}</style>`);
+
+    // Modules initialiseren
+    buildCal();
+    renderWbTabel('alle');
+    initInstellingen();
+    renderOffTabel('alle');
+    buildPpGrid();
+    renderPpLog();
+    // Close new modals on outside click
+    document.getElementById('off-modal').addEventListener('click', e => { if(e.target===e.currentTarget) closeOffertModal(); });
+    document.getElementById('pp-modal').addEventListener('click', e => { if(e.target===e.currentTarget) closePpModal(); });
+  });
+
+
+
+  // ══════════════════════════════════════════════════════════════════
+  // OFFERTES MODULE
+  // ══════════════════════════════════════════════════════════════════
+
+  // offData wordt geladen via laadPersistentieData() → lsLoad('offertes', OFF_DEFAULTS)
+  let offData = []; // tijdelijk leeg, wordt gevuld bij DOMContentLoaded
+
+  let offFilterActief = 'alle';
+  let offHuidige = null;
+  let offRegelHuidige = [];
+
+  function offertSubtotaal(regels) {
+    return regels.reduce((s, r) => s + (r.aantal * r.eprijs), 0);
+  }
+
+  function fmtEur(n) {
+    return '€ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function renderOffTabel(filter) {
+    const tbody = document.getElementById('off-tbody');
+    const rijen = filter === 'alle' ? offData : offData.filter(o => o.status === filter);
+    const badgeMap = { concept:'b-gray', verstuurd:'b-blue', goedgekeurd:'b-green', verloren:'b-red' };
+    const labelMap = { concept:'Concept', verstuurd:'Verstuurd', goedgekeurd:'Goedgekeurd', verloren:'Verloren' };
+    if (!rijen.length) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--muted);font-size:13px"><svg data-lucide="file-text" style="width:28px;height:28px;margin-bottom:8px;display:block;margin-left:auto;margin-right:auto;opacity:0.4"></svg>Geen offertes gevonden voor dit filter.</td></tr>`;
+      lucide.createIcons();
+      return;
+    }
+    tbody.innerHTML = rijen.map(o => {
+      const sub = offertSubtotaal(o.regels);
+      const d = new Date(o.datum);
+      const gd = new Date(o.geldig);
+      const fmt = dt => dt.getDate() + ' ' + ['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'][dt.getMonth()];
+      return `<tr>
+        <td style="padding-left:20px;font-weight:700;color:var(--accent2)">${o.id}</td>
+        <td>${o.klant}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${o.project}</td>
+        <td>${fmt(d)}</td>
+        <td style="color:${o.status==='verloren'?'var(--danger)':'var(--muted)'}">${fmt(gd)}</td>
+        <td style="font-weight:600">${fmtEur(sub)}</td>
+        <td><span class="badge ${badgeMap[o.status]}">${labelMap[o.status]}</span></td>
+        <td>
+          <button class="btn btn-ghost btn-sm" onclick="openOffertModal('${o.id}')"><svg data-lucide="external-link" style="width:13px;height:13px"></svg>Open</button>
+        </td>
+      </tr>`;
+    }).join('');
+    // Update stats
+    const open = offData.filter(o => ['concept','verstuurd'].includes(o.status));
+    document.getElementById('off-stat-open').textContent = open.length;
+    document.getElementById('off-stat-goed').textContent = offData.filter(o=>o.status==='goedgekeurd').length;
+    document.getElementById('off-stat-verloren').textContent = offData.filter(o=>o.status==='verloren').length;
+    document.getElementById('off-stat-waarde').textContent = fmtEur(open.reduce((s,o)=>s+offertSubtotaal(o.regels),0));
+    lucide.createIcons();
+  }
+
+  function filterOffertes(filter, el) {
+    offFilterActief = filter;
+    document.querySelectorAll('.off-filter').forEach(b => b.classList.remove('active-filter'));
+    el.classList.add('active-filter');
+    renderOffTabel(filter);
+  }
+
+  function openOffertModal(id) {
+    let o;
+    if (id) {
+      o = offData.find(x => x.id === id);
+      if (!o) return;
+    } else {
+      const newId = 'O-2026-' + String(offData.length + 12).padStart(3,'0');
+      o = { id:newId, klant:'Janssen NV', project:'', datum:new Date().toISOString().slice(0,10), geldig:'', status:'concept', omschr:'', regels:[], btw:21, opmerking:'' };
+      offData.push(o);
+    }
+    offHuidige = o;
+    offRegelHuidige = JSON.parse(JSON.stringify(o.regels));
+
+    document.getElementById('offm-nummer').textContent = o.id;
+    document.getElementById('offm-datum-sub').textContent = 'Datum: ' + o.datum;
+    document.getElementById('offm-klant').value = o.klant;
+    document.getElementById('offm-project').value = o.project;
+    document.getElementById('offm-datum').value = o.datum;
+    document.getElementById('offm-geldig').value = o.geldig;
+    document.getElementById('offm-omschr').value = o.omschr;
+    document.getElementById('offm-opmerking').value = o.opmerking;
+    document.getElementById('offm-btw').value = o.btw;
+
+    const badgeMap = { concept:'b-gray', verstuurd:'b-blue', goedgekeurd:'b-green', verloren:'b-red' };
+    const b = document.getElementById('offm-badge');
+    b.className = 'badge ' + (badgeMap[o.status]||'b-gray');
+    b.textContent = o.status.charAt(0).toUpperCase() + o.status.slice(1);
+
+    renderOffertRegels();
+    document.getElementById('off-modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+  function renderOffertRegels() {
+    const cont = document.getElementById('offm-regels');
+    if (!offRegelHuidige.length) {
+      cont.innerHTML = '<div style="font-size:12px;color:var(--muted);padding:6px 0 2px">Nog geen regels. Klik op "+ Regel toevoegen".</div>';
+      berekenOffertTotaal();
+      return;
+    }
+    cont.innerHTML = offRegelHuidige.map((r, i) => `
+      <div style="display:grid;grid-template-columns:3fr 60px 80px 90px 28px;gap:5px;align-items:center">
+        <input type="text" value="${r.omschr}" placeholder="Omschrijving..." onchange="offRegelHuidige[${i}].omschr=this.value" style="font-size:12px;padding:5px 9px">
+        <input type="number" value="${r.aantal}" min="0" onchange="offRegelHuidige[${i}].aantal=+this.value;berekenOffertTotaal()" style="font-size:12px;padding:5px 7px;text-align:right">
+        <input type="number" value="${r.eprijs}" min="0" step="0.01" onchange="offRegelHuidige[${i}].eprijs=+this.value;berekenOffertTotaal()" style="font-size:12px;padding:5px 7px;text-align:right" placeholder="0.00">
+        <div style="font-size:12px;text-align:right;padding-right:4px;color:var(--accent2);font-weight:600">${fmtEur(r.aantal*r.eprijs)}</div>
+        <button onclick="removeOffertRegel(${i})" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:16px;line-height:1;padding:0">×</button>
+      </div>`).join('');
+    berekenOffertTotaal();
+  }
+
+  function addOffertRegel() {
+    offRegelHuidige.push({ omschr:'', aantal:1, eprijs:0 });
+    renderOffertRegels();
+  }
+
+  function removeOffertRegel(i) {
+    offRegelHuidige.splice(i, 1);
+    renderOffertRegels();
+  }
+
+  function berekenOffertTotaal() {
+    const sub = offRegelHuidige.reduce((s,r) => s + (r.aantal * r.eprijs), 0);
+    const btwPct = +(document.getElementById('offm-btw').value || 21);
+    const btwBed = sub * btwPct / 100;
+    document.getElementById('offm-subtotaal').textContent = fmtEur(sub);
+    document.getElementById('offm-btw-bedrag').textContent = fmtEur(btwBed);
+    document.getElementById('offm-totaal').textContent = fmtEur(sub + btwBed);
+  }
+
+  function saveOfferte() {
+    if (!offHuidige) return;
+    offHuidige.klant = document.getElementById('offm-klant').value;
+    offHuidige.project = document.getElementById('offm-project').value;
+    offHuidige.datum = document.getElementById('offm-datum').value;
+    offHuidige.geldig = document.getElementById('offm-geldig').value;
+    offHuidige.omschr = document.getElementById('offm-omschr').value;
+    offHuidige.opmerking = document.getElementById('offm-opmerking').value;
+    offHuidige.btw = +(document.getElementById('offm-btw').value);
+    offHuidige.regels = JSON.parse(JSON.stringify(offRegelHuidige));
+    lsSave('offertes', offData);
+    renderOffTabel(offFilterActief);
+    showNotif(offHuidige.id + ' opgeslagen');
+    closeOffertModal();
+  }
+
+  function verstuurOfferte() {
+    if (!offHuidige) return;
+    offHuidige.status = 'verstuurd';
+    saveOfferte();
+    showNotif('Offerte ' + offHuidige.id + ' gemarkeerd als verstuurd');
+  }
+
+  function closeOffertModal() {
+    document.getElementById('off-modal').classList.remove('open');
+    offHuidige = null;
+    offRegelHuidige = [];
+  }
+
+
+  // ══════════════════════════════════════════════════════════════════
+  // PERSONEELSPLANNING MODULE
+  // ══════════════════════════════════════════════════════════════════
+
+  const MEDEWERKERS = ['Stan Crabbe','Kobe Martens','Luc Pieters','Niels Verhaegen','Jonas Claus'];
+  const PP_KLEUREN = { ingepland:'var(--accent)', beschikbaar:'var(--success)', verlof:'var(--danger)', ziek:'#fb923c' };
+  const PP_LABELS = { ingepland:'Ingepland', beschikbaar:'Beschikbaar', verlof:'Verlof/Vrij', ziek:'Ziek' };
+
+  let ppWeekOffset = 0;
+  // ppEvents en ppLog worden geladen via laadPersistentieData() bij DOMContentLoaded
+  let ppEvents = [];
+  let ppLog    = [];
+
+  function ppGetWeekDates() {
+    const now = new Date();
+    const day = now.getDay() === 0 ? 6 : now.getDay() - 1; // Ma=0
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - day + ppWeekOffset * 7);
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      days.push(d);
+    }
+    return days;
+  }
+
+  function ppFmtDate(d) {
+    return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  }
+
+  function ppFmtDayLabel(d) {
+    const dn = ['Ma','Di','Wo','Do','Vr','Za','Zo'];
+    return dn[d.getDay()===0?6:d.getDay()-1] + ' ' + d.getDate() + '/' + (d.getMonth()+1);
+  }
+
+  function buildPpGrid() {
+    const days = ppGetWeekDates();
+    const todayStr = ppFmtDate(new Date());
+    let html = '<table style="width:100%;border-collapse:collapse">';
+    html += '<thead><tr><th style="padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border);width:130px">Medewerker</th>';
+    days.forEach(d => {
+      const isToday = ppFmtDate(d) === todayStr;
+      html += `<th style="padding:9px 6px;text-align:center;font-size:11px;color:${isToday?'var(--accent2)':'var(--muted)'};border-bottom:1px solid var(--border);font-weight:${isToday?'700':'600'}">${ppFmtDayLabel(d)}</th>`;
+    });
+    html += '</tr></thead><tbody>';
+
+    MEDEWERKERS.forEach((naam, ri) => {
+      html += `<tr style="background:${ri%2===0?'transparent':'rgba(255,255,255,0.01)'}">`;
+      html += `<td style="padding:8px 14px;font-size:12px;font-weight:600;border-bottom:1px solid rgba(26,46,74,0.5)">${naam}</td>`;
+      days.forEach(d => {
+        const dStr = ppFmtDate(d);
+        const evts = ppEvents.filter(e => e.naam === naam && e.datum === dStr);
+        let cell = '';
+        if (evts.length) {
+          cell = evts.map(e => `<div style="background:${PP_KLEUREN[e.status]||'var(--muted)'};border-radius:5px;padding:3px 6px;font-size:10px;font-weight:600;color:#fff;margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${e.project||e.opmerking||e.status}">${e.project || PP_LABELS[e.status]}</div>`).join('');
+        } else {
+          cell = `<div style="color:var(--border);font-size:10px;text-align:center">—</div>`;
+        }
+        html += `<td style="padding:5px 4px;border-bottom:1px solid rgba(26,46,74,0.5);vertical-align:top;cursor:pointer" onclick="openPpModal('${naam}','${dStr}')">${cell}</td>`;
+      });
+      html += '</tr>';
+    });
+
+    html += '</tbody></table>';
+    document.getElementById('pp-weekgrid').innerHTML = html;
+    lucide.createIcons();
+  }
+
+  function ppNav(dir) { ppWeekOffset += dir; buildPpGrid(); }
+  function ppNavToday() { ppWeekOffset = 0; buildPpGrid(); }
+
+  function openPpModal(naam, datum) {
+    const el = document.getElementById('pp-modal');
+    if (naam) document.getElementById('ppm-naam').value = naam;
+    if (datum) document.getElementById('ppm-datum').value = datum;
+    else document.getElementById('ppm-datum').value = ppFmtDate(new Date());
+    el.classList.add('open');
+    lucide.createIcons();
+  }
+
+  function closePpModal() {
+    document.getElementById('pp-modal').classList.remove('open');
+  }
+
+  function savePpPlanning() {
+    const naam = document.getElementById('ppm-naam').value;
+    const project = document.getElementById('ppm-project').value;
+    const datum = document.getElementById('ppm-datum').value;
+    const uren = +(document.getElementById('ppm-uren').value) || 8;
+    const opmerking = document.getElementById('ppm-opmerking').value;
+    if (!datum) { showNotif('Kies een datum'); return; }
+    const idx = ppEvents.findIndex(e => e.naam===naam && e.datum===datum && e.status==='ingepland');
+    if (idx >= 0) ppEvents.splice(idx, 1);
+    ppEvents.push({ naam, datum, status:'ingepland', project, uren, opmerking });
+    lsSave('ppEvents', ppEvents);
+    buildPpGrid();
+    showNotif(naam + ' ingepland op ' + datum);
+    closePpModal();
+  }
+
+  function savePpBeschikbaarheid() {
+    const naam = document.getElementById('pp-self-naam').value;
+    const van = document.getElementById('pp-self-van').value;
+    const tot = document.getElementById('pp-self-tot').value;
+    const status = document.getElementById('pp-self-status').value;
+    const opmerking = document.getElementById('pp-self-opmerking').value;
+    if (!van || !tot) { showNotif('Vul van- en tot-datum in'); return; }
+    if (van > tot) { showNotif('Van-datum moet vóór tot-datum liggen'); return; }
+    ppLog.push({ naam, van, tot, status, opmerking });
+    let cur = new Date(van);
+    const end = new Date(tot);
+    while (cur <= end) {
+      const dStr = ppFmtDate(cur);
+      ppEvents = ppEvents.filter(e => !(e.naam===naam && e.datum===dStr && e.status!=='ingepland'));
+      ppEvents.push({ naam, datum:dStr, status, project:'', uren:0, opmerking });
+      cur.setDate(cur.getDate() + 1);
+    }
+    lsSave('ppEvents', ppEvents);
+    lsSave('ppLog', ppLog);
+    renderPpLog();
+    buildPpGrid();
+    showNotif('Beschikbaarheid opgeslagen voor ' + naam);
+    document.getElementById('pp-self-van').value = '';
+    document.getElementById('pp-self-tot').value = '';
+    document.getElementById('pp-self-opmerking').value = '';
+  }
+
+  function renderPpLog() {
+    const tbody = document.getElementById('pp-log-tbody');
+    const statusIcons = { beschikbaar:'✅', verlof:'🔴', ziek:'🟠', ingepland:'🔵' };
+    const badgeMap = { beschikbaar:'b-green', verlof:'b-red', ziek:'b-orange', ingepland:'b-blue' };
+    if (!ppLog.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:16px">Nog geen beschikbaarheden ingegeven.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = ppLog.slice().reverse().map((l, i) => `
+      <tr>
+        <td><div style="display:flex;align-items:center;gap:7px"><span class="av av-a">${l.naam[0]}</span>${l.naam}</div></td>
+        <td>${l.van}</td>
+        <td>${l.tot}</td>
+        <td><span class="badge ${badgeMap[l.status]||'b-gray'}">${statusIcons[l.status]||''} ${PP_LABELS[l.status]||l.status}</span></td>
+        <td style="color:var(--muted)">${l.opmerking || '—'}</td>
+        <td><button class="btn btn-ghost btn-sm" onclick="verwijderPpLog(${ppLog.length-1-i})" style="color:var(--danger)"><svg data-lucide="trash-2" style="width:12px;height:12px"></svg></button></td>
+      </tr>`).join('');
+    lucide.createIcons();
+  }
+
+  function verwijderPpLog(i) {
+    ppLog.splice(i, 1);
+    lsSave('ppLog', ppLog);
+    renderPpLog();
+    showNotif('Verwijderd');
+  }
+
+
+  // ── PROJECT MODAL ─────────────────────────────────────────────────────────
+  function openProjectModal(titel, klant, status, type, waarde, datum) {
+    document.getElementById('pm-titel').textContent = titel;
+    document.getElementById('pm-klant').textContent = klant;
+    document.getElementById('pm-type').textContent = type;
+    document.getElementById('pm-waarde').textContent = waarde;
+    document.getElementById('pm-datum').textContent = datum + ' 2025';
+    document.getElementById('pm-status').textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    const badgeMap = { offerte:'b-blue', 'in uitvoering':'b-orange', controle:'b-green', afgerond:'b-gray', gepland:'b-sky' };
+    const badge = document.getElementById('pm-badge');
+    badge.className = 'badge ' + (badgeMap[status] || 'b-gray');
+    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    document.getElementById('project-modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+  // ── KLANT MODAL ───────────────────────────────────────────────────────────
+  function openKlantModal(naam, locatie, type, email, tel, projecten, waarde) {
+    document.getElementById('km-naam').textContent = naam;
+    document.getElementById('km-type-loc').textContent = type + ' · ' + locatie;
+    document.getElementById('km-email').textContent = email;
+    document.getElementById('km-tel').textContent = tel;
+    document.getElementById('km-projecten').textContent = projecten;
+    document.getElementById('km-waarde').textContent = waarde;
+    document.getElementById('klant-modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+  // ── AD MODAL ──────────────────────────────────────────────────────────────
+  const adData = {
+    meta: { platform:'Meta (Instagram + Facebook)', naam:'Dakwerken regio Aalst', budget:'10.00', status:'actief', start:'2025-04-01', einde:'2025-04-30', doelgroep:'Mannen 35-65, regio Aalst, eigenaar woning' },
+    google: { platform:'Google Search', naam:'Zoekwoorden dakdekker', budget:'10.00', status:'actief', start:'2025-01-01', einde:'', doelgroep:'Zoekwoorden: dakdekker aalst, dakrenovatie, plat dak' },
+    nieuw: { platform:'Meta (Instagram + Facebook)', naam:'', budget:'', status:'actief', start:'', einde:'', doelgroep:'' }
+  };
+
+  function openAdModal(type) {
+    const d = adData[type] || adData.nieuw;
+    document.getElementById('adm-titel').textContent = type === 'nieuw' ? 'Nieuwe advertentie' : 'Advertentie bewerken';
+    document.getElementById('adm-platform').value = d.platform;
+    document.getElementById('adm-naam').value = d.naam;
+    document.getElementById('adm-budget').value = d.budget;
+    document.getElementById('adm-status').value = d.status;
+    document.getElementById('adm-start').value = d.start;
+    document.getElementById('adm-einde').value = d.einde;
+    document.getElementById('adm-doelgroep').value = d.doelgroep;
+    document.getElementById('ad-modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+  function saveAd() {
+    const naam = document.getElementById('adm-naam').value || 'Advertentie';
+    showNotif('Advertentie opgeslagen: ' + naam);
+    document.getElementById('ad-modal').classList.remove('open');
+  }
+
+  // ── EXPORT FUNCTIES ───────────────────────────────────────────────────────
+  function exportFacturen() {
+    const rows = [['Factuurnr','Klant','Datum','Bedrag','Vervaldatum','Status'],
+      ['F-2025-041','Janssen NV','14 apr','€ 4.800','14 mei','Verstuurd'],
+      ['F-2025-040','Van den Berg','10 apr','€ 4.800','10 mei','Betaald'],
+      ['F-2025-039','Peeters Jan','5 apr','€ 2.800','5 apr','Vervallen'],
+      ['F-2025-038','De Clercq BVBA','1 apr','€ 8.200','1 mei','Betaald']
+    ];
+    const csv = rows.map(r => r.join(';')).join('\n');
+    const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'facturen_april_2025.csv'; a.click();
+    showNotif('Facturen geëxporteerd als CSV');
+  }
+
+  function exportUren() {
+    const rows = [['Medewerker','Ma','Di','Wo','Do','Vr','Totaal'],
+      ['Stan Crabbe','8u','8u','8u','5.5u','—','29.5u'],
+      ['Kobe Martens','8u','8u','7u','5.2u','—','28.2u'],
+      ['Luc Pieters','8u','8u','8u','4.8u','—','28.8u'],
+      ['Niels Verhaegen','8u','8u','8u','4.7u','—','28.7u'],
+      ['Jonas Claus','verlof','verlof','verlof','verlof','—','0u']
+    ];
+    const csv = rows.map(r => r.join(';')).join('\n');
+    const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'uren_week16_2025.csv'; a.click();
+    showNotif('Urenoverzicht geëxporteerd');
+  }
+
+  // ── CHECK-IN / CHECK-OUT ─────────────────────────────────────────────────
+  function openCheckinModal() {
+    const now = new Date();
+    document.getElementById('ci-tijd').value = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+    document.getElementById('checkin-modal').classList.add('open');
+    lucide.createIcons();
+  }
+
+  function saveCheckin() {
+    const naam = document.getElementById('ci-naam').value;
+    const tijd = document.getElementById('ci-tijd').value;
+    const project = document.getElementById('ci-project').value;
+    showNotif(naam + ' ingecheckt om ' + tijd + ' — ' + project);
+    document.getElementById('checkin-modal').classList.remove('open');
+  }
+
+  function checkOut(naam) {
+    const now = new Date();
+    const tijd = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+    showNotif(naam + ' uitgecheckt om ' + tijd);
+  }
+
+  function registreerKm() {
+    const voertuig = document.getElementById('km-voertuig').value;
+    const km = document.getElementById('km-waarde').value;
+    if (!km || km <= 0) { showNotif('Geef een geldig aantal km in'); return; }
+    showNotif(km + ' km geregistreerd voor ' + voertuig.split('·')[0].trim());
+    document.getElementById('km-waarde').value = '';
+  }
+
+  // ── PROJECT TABS ──────────────────────────────────────────────────────────
+  function switchProjTab(tab, el) {
+    document.querySelectorAll('.proj-tab').forEach(t => {
+      t.style.background = '';
+      t.style.color = 'var(--muted)';
+    });
+    el.style.background = 'var(--surf2)';
+    el.style.color = 'var(--text)';
+    const tabMsgs = {
+      actief: '7 actieve projecten geladen',
+      gepland: '3 geplande projecten',
+      afgerond: '18 afgeronde projecten',
+      offertes: '5 openstaande offertes'
+    };
+    showNotif(tabMsgs[tab] || tab);
+  }
+
+  // Sluit extra modals bij klik buiten
+  document.addEventListener('DOMContentLoaded', () => {
+    ['project-modal','klant-modal','ad-modal','checkin-modal'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); });
+    });
+  });
+
+
+
+  // Alle doorzoekbare data — nieuwe functies hieronder
+  // ── DASHBOARD CHECKBOXES ─────────────────────────────────────────────────
+  function toggleTodo(cb) {
+    const span = cb.nextElementSibling;
+    if (cb.checked) {
+      span.style.textDecoration = 'line-through';
+      span.style.color = 'var(--muted)';
+      showNotif('Taak afgevinkt ✓');
+    } else {
+      span.style.textDecoration = '';
+      span.style.color = '';
+    }
+  }
+
+  // ── GRAFIEK TOOLTIP ───────────────────────────────────────────────────────
+  function showBarTip(bar) {
+    const tip = document.getElementById('bar-tooltip');
+    tip.innerHTML = `<span style="color:var(--muted);font-weight:400;font-size:11px">${bar.dataset.maand}</span><br><span style="color:var(--accent2)">${bar.dataset.val}</span>`;
+    tip.style.display = 'block';
+    document.addEventListener('mousemove', moveBarTip);
+  }
+  function moveBarTip(e) {
+    const tip = document.getElementById('bar-tooltip');
+    tip.style.left = (e.clientX + 14) + 'px';
+    tip.style.top  = (e.clientY - 48) + 'px';
+  }
+  function hideBarTip() {
+    document.getElementById('bar-tooltip').style.display = 'none';
+    document.removeEventListener('mousemove', moveBarTip);
+  }
+
+  // ── VOORRAAD BEWERKEN ─────────────────────────────────────────────────────
+  function openVoorraadEdit(naam, stock, min, leverancier) {
+    document.getElementById('vm-naam').value = naam;
+    document.getElementById('vm-stock').value = stock;
+    document.getElementById('vm-min').value = min;
+    document.getElementById('vm-leverancier').value = leverancier;
+    document.getElementById('voorraad-modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function saveVoorraad() {
+    const naam = document.getElementById('vm-naam').value;
+    showNotif('Artikel opgeslagen: ' + naam);
+    document.getElementById('voorraad-modal').classList.remove('open');
+  }
+
+  // ── FACTUUR DETAIL ────────────────────────────────────────────────────────
+  function openFactuurDetail(nr, klant, datum, bedrag, verval, status) {
+    document.getElementById('fm-nr').textContent = nr;
+    document.getElementById('fm-klant').textContent = klant;
+    document.getElementById('fm-datum').textContent = datum;
+    document.getElementById('fm-verval').textContent = verval;
+    const brut = parseFloat(bedrag.replace('€ ','').replace('.','').replace(',','.'));
+    const sub = (brut / 1.21).toFixed(2).replace('.',',');
+    const btwBed = (brut - brut/1.21).toFixed(2).replace('.',',');
+    document.getElementById('fm-sub').textContent = '€ ' + sub;
+    document.getElementById('fm-btw').textContent = '€ ' + btwBed;
+    document.getElementById('fm-totaal').textContent = bedrag;
+    const badgeMap = { Verstuurd:'b-orange', Betaald:'b-green', Vervallen:'b-red', Concept:'b-gray' };
+    const badge = document.getElementById('fm-badge');
+    badge.className = 'badge ' + (badgeMap[status] || 'b-gray');
+    badge.textContent = status;
+    document.getElementById('fm-betaald-btn').style.display = status === 'Betaald' ? 'none' : '';
+    document.getElementById('factuur-modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function markeerBetaald() {
+    document.getElementById('fm-badge').className = 'badge b-green';
+    document.getElementById('fm-badge').textContent = 'Betaald';
+    document.getElementById('fm-betaald-btn').style.display = 'none';
+    showNotif('Factuur gemarkeerd als betaald');
+  }
+
+  // ── BESTELLING MODAL ──────────────────────────────────────────────────────
+  function openBestellingModal() {
+    document.getElementById('bm-titel').textContent = 'Nieuwe bestelling';
+    document.getElementById('bm-leverancier').selectedIndex = 0;
+    document.getElementById('bm-artikelen').value = '';
+    document.getElementById('bm-bedrag').value = '';
+    document.getElementById('bm-status').value = 'concept';
+    const d = new Date(); d.setDate(d.getDate() + 5);
+    document.getElementById('bm-datum').valueAsDate = d;
+    document.getElementById('bestelling-modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function openBestellingDetail(nr, leverancier, artikelen, bedrag, datum, status) {
+    document.getElementById('bm-titel').textContent = nr;
+    document.getElementById('bm-leverancier').value = leverancier;
+    document.getElementById('bm-artikelen').value = artikelen;
+    document.getElementById('bm-bedrag').value = bedrag.replace('€ ','').replace('.','');
+    document.getElementById('bm-status').value = status.toLowerCase();
+    document.getElementById('bestelling-modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function saveBestelling() {
+    const lev = document.getElementById('bm-leverancier').value;
+    showNotif('Bestelling geplaatst bij ' + lev);
+    document.getElementById('bestelling-modal').classList.remove('open');
+  }
+
+  // ── CONTENTKALENDER WEEK NAVIGATIE ────────────────────────────────────────
+  let ckWeekOffset = 0;
+  const CK_MAANDEN_LANG = ['Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December'];
+  function getWeekNr(d) {
+    const onejan = new Date(d.getFullYear(), 0, 1);
+    return Math.ceil((((d - onejan) / 86400000) + onejan.getDay() + 1) / 7);
+  }
+  function ckNav(dir) {
+    ckWeekOffset += dir;
+    const now = new Date();
+    const day = now.getDay() === 0 ? 6 : now.getDay() - 1;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - day + ckWeekOffset * 7);
+    const weekNr = getWeekNr(monday);
+    const maand = CK_MAANDEN_LANG[monday.getMonth()];
+    document.getElementById('ck-week-label').textContent = 'Week ' + weekNr + ' — ' + maand + ' ' + monday.getFullYear();
+    const header = document.getElementById('ck-days-header');
+    const dagenKort = ['MA','DI','WO','DO','VR','ZA','ZO'];
+    const today = new Date(); today.setHours(0,0,0,0);
+    header.innerHTML = dagenKort.map((d,i) => {
+      const dag = new Date(monday); dag.setDate(monday.getDate() + i);
+      const isToday = dag.getTime() === today.getTime();
+      return `<div style="text-align:center;font-size:10px;color:${isToday?'var(--accent)':'var(--muted)'}">${d}<br><strong style="font-size:14px;color:${isToday?'var(--accent2)':'var(--text)'}">${dag.getDate()}</strong></div>`;
+    }).join('');
+    showNotif('Week ' + weekNr + ' — ' + maand + ' ' + monday.getFullYear());
+  }
+
+  // ── GEBRUIKERS BEHEER ─────────────────────────────────────────────────────
+  function openGebruikerModal(naam, email, rol) {
+    document.getElementById('gm-naam').value = naam;
+    document.getElementById('gm-email').value = email;
+    document.getElementById('gm-rol').value = rol;
+    document.getElementById('gm-status').value = 'actief';
+    document.getElementById('gebruiker-modal').classList.add('open');
+    lucide.createIcons();
+  }
+  function saveGebruiker() {
+    const naam = document.getElementById('gm-naam').value;
+    showNotif('Gebruiker opgeslagen: ' + naam);
+    document.getElementById('gebruiker-modal').classList.remove('open');
+  }
+  function verstuurUitnodiging() {
+    const email = document.getElementById('ui-email').value;
+    const rol = document.getElementById('ui-rol').value;
+    if (!email) { showNotif('Vul een e-mailadres in'); return; }
+    showNotif('Uitnodiging verstuurd naar ' + email + ' (' + rol + ')');
+    document.getElementById('uitnodiging-modal').classList.remove('open');
+    document.getElementById('ui-email').value = '';
+  }
+
+  // ── EXTRA MODAL SLUITEN ───────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', () => {
+    ['voorraad-modal','factuur-modal','bestelling-modal','gebruiker-modal','uitnodiging-modal'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); });
+    });
+  });
+
+  // Alle doorzoekbare data
+  const zoekIndex = [
+    // Projecten
+    { label:'Rooftile Aalst',            sub:'Project · In uitvoering · € 22.000',  pagina:'projecten',   icon:'hard-hat' },
+    { label:'Plat dak Aalst',           sub:'Project · In uitvoering · € 9.800',   pagina:'projecten',   icon:'hard-hat' },
+    { label:'Mansardedak Dendermonde',  sub:'Project · In uitvoering · € 15.600',  pagina:'projecten',   icon:'hard-hat' },
+    { label:'Leien dak Aalst-Zuid',      sub:'Project · Controle · € 31.000',       pagina:'projecten',   icon:'hard-hat' },
+    { label:'Zinkwerk Wetteren',        sub:'Project · Afgerond · € 6.400',        pagina:'projecten',   icon:'hard-hat' },
+    { label:'Dakinspectie Merelbeke',   sub:'Project · Afgerond · € 850',          pagina:'projecten',   icon:'hard-hat' },
+    { label:'Dakvernieuwing Aalst-Noord',sub:'Project · Offerte · € 12.400',        pagina:'projecten',   icon:'hard-hat' },
+    { label:'Hellend dak Lokeren',      sub:'Project · Offerte · € 8.200',         pagina:'projecten',   icon:'hard-hat' },
+    // Werkbonnen
+    { label:'WB-204 — Rooftile Aalst',        sub:'Werkbon · In behandeling · 8u',  pagina:'werkbonnen',  icon:'clipboard-list', actie:() => openWbModal('WB-204') },
+    { label:'WB-203 — Plat dak Aalst',       sub:'Werkbon · Goedgekeurd · 6u',     pagina:'werkbonnen',  icon:'clipboard-list', actie:() => openWbModal('WB-203') },
+    { label:'WB-202 — Mansardedak',          sub:'Werkbon · Ingediend · 10u',      pagina:'werkbonnen',  icon:'clipboard-list', actie:() => openWbModal('WB-202') },
+    { label:'WB-201 — Dakinspectie Merelbeke',sub:'Werkbon · Gefactureerd · 2u',   pagina:'werkbonnen',  icon:'clipboard-list', actie:() => openWbModal('WB-201') },
+    // Klanten
+    { label:'Janssen NV',         sub:'Klant · Aalst · 4 projecten · € 48.000',     pagina:'crm',         icon:'users' },
+    { label:'De Clercq BVBA',     sub:'Klant · Lokeren · 2 projecten · € 22.400',  pagina:'crm',         icon:'users' },
+    { label:'Peeters Jan',        sub:'Klant · Aalst-Noord · € 12.400',             pagina:'crm',         icon:'users' },
+    { label:'Van den Berg',       sub:'Klant · Dendermonde · € 38.200',            pagina:'crm',         icon:'users' },
+    // Facturen
+    { label:'F-2025-041 — Janssen NV',   sub:'Factuur · Verstuurd · € 4.800',     pagina:'facturatie',  icon:'receipt' },
+    { label:'F-2025-040 — Van den Berg', sub:'Factuur · Betaald · € 4.800',        pagina:'facturatie',  icon:'receipt' },
+    { label:'F-2025-039 — Peeters Jan',  sub:'Factuur · Vervallen · € 2.800',      pagina:'facturatie',  icon:'receipt' },
+    { label:'F-2025-038 — De Clercq',    sub:'Factuur · Betaald · € 8.200',        pagina:'facturatie',  icon:'receipt' },
+    // Materialen
+    { label:'Dakpannen type B',    sub:'Voorraad · Kritiek laag · 12 st',          pagina:'voorraad',    icon:'package' },
+    { label:'EPDM folie 1.5mm',   sub:'Voorraad · OK · 3 rollen',                 pagina:'voorraad',    icon:'package' },
+    { label:'Dakisolatie PIR 80mm',sub:'Voorraad · Laag · 8 st',                  pagina:'voorraad',    icon:'package' },
+    { label:'Zinkplaat 1000×2000', sub:'Voorraad · OK · 24 st',                   pagina:'voorraad',    icon:'package' },
+    { label:'Hechtmortel dak',     sub:'Voorraad · Kritiek laag · 2 st',           pagina:'voorraad',    icon:'package' },
+    // Leveranciers
+    { label:'Kramp',     sub:'Leverancier · Dakpannen',   pagina:'aankopen', icon:'truck' },
+    { label:'Deschacht', sub:'Leverancier · EPDM / Bitumen', pagina:'aankopen', icon:'truck' },
+    { label:'VanMarcke', sub:'Leverancier · Zink / Goten',  pagina:'aankopen', icon:'truck' },
+    // Pagina-snelkoppelingen
+    { label:'Planning',         sub:'Pagina · Kalender & werkplanning',  pagina:'planning',         icon:'calendar-days' },
+    { label:'Facturatie',       sub:'Pagina · Facturen beheren',          pagina:'facturatie',       icon:'receipt' },
+    { label:'Contentkalender',  sub:'Pagina · Social media planning',     pagina:'contentkalender',  icon:'calendar-range' },
+    { label:'Ad Manager',       sub:'Pagina · Meta & Google Ads',         pagina:'advertenties',     icon:'megaphone' },
+    { label:'Tijdregistratie',  sub:'Pagina · Uren & check-in',           pagina:'tijdregistratie',  icon:'timer' },
+    { label:'Instellingen',     sub:'Pagina · Firebase & gebruikers',     pagina:'instellingen',     icon:'settings' },
+  ];
+
+  let zoekSelectedIndex = -1;
+
+  function onSearch(q) {
+    q = q.trim();
+    if (q.length < 2) { hideSearchResults(); return; }
+    showSearchResults(q);
+  }
+
+  function showSearchResults(q) {
+    const lower = q.toLowerCase();
+    const hits = zoekIndex.filter(item =>
+      item.label.toLowerCase().includes(lower) ||
+      item.sub.toLowerCase().includes(lower)
+    ).slice(0, 8);
+
+    const panel = document.getElementById('search-results');
+    if (hits.length === 0) {
+      panel.innerHTML = `<div style="padding:16px;font-size:13px;color:var(--muted);text-align:center">Geen resultaten voor "<strong style="color:var(--text)">${q}</strong>"</div>`;
+      panel.style.display = 'block';
+      return;
+    }
+
+    // Groepeer per categorie-type
+    const groups = {};
+    hits.forEach(h => {
+      const cat = h.sub.split('·')[0].trim();
+      if (!groups[cat]) groups[cat] = [];
+      groups[cat].push(h);
+    });
+
+    let html = '';
+    Object.entries(groups).forEach(([cat, items]) => {
+      html += `<div style="padding:6px 12px 2px;font-size:10px;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);font-weight:700">${cat}</div>`;
+      items.forEach((item, i) => {
+        const hi = item.label.replace(new RegExp(`(${q})`, 'gi'), '<mark style="background:rgba(59,130,246,0.25);color:var(--accent2);border-radius:2px">$1</mark>');
+        html += `<div class="search-hit" data-idx="${zoekIndex.indexOf(item)}"
+          style="display:flex;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;transition:background 0.1s"
+          onmouseenter="hoverSearchHit(this)"
+          onmouseleave="this.style.background=''"
+          onclick="selectSearchHit(${zoekIndex.indexOf(item)})">
+          <svg data-lucide="${item.icon}" style="width:14px;height:14px;color:var(--accent2);flex-shrink:0"></svg>
+          <div style="min-width:0">
+            <div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${hi}</div>
+            <div style="font-size:11px;color:var(--muted)">${item.sub}</div>
+          </div>
+          <svg data-lucide="arrow-right" style="width:12px;height:12px;color:var(--muted);margin-left:auto;flex-shrink:0"></svg>
+        </div>`;
+      });
+    });
+
+    panel.innerHTML = html;
+    panel.style.display = 'block';
+    zoekSelectedIndex = -1;
+    lucide.createIcons();
+  }
+
+  function hoverSearchHit(el) {
+    document.querySelectorAll('.search-hit').forEach(h => h.style.background = '');
+    el.style.background = 'rgba(59,130,246,0.08)';
+  }
+
+  function selectSearchHit(idx) {
+    const item = zoekIndex[idx];
+    if (!item) return;
+    hideSearchResults();
+    document.getElementById('global-search').value = '';
+    // Navigeer naar pagina
+    const navItems = document.querySelectorAll('.nav-item');
+    let found = null;
+    navItems.forEach(n => { if (n.getAttribute('onclick') && n.getAttribute('onclick').includes("'" + item.pagina + "'")) found = n; });
+    goTo(item.pagina, found);
+    // Voer optionele actie uit (bv. open werkbon modal)
+    if (item.actie) setTimeout(item.actie, 150);
+  }
+
+  function onSearchKey(e) {
+    const hits = document.querySelectorAll('.search-hit');
+    if (!hits.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      zoekSelectedIndex = Math.min(zoekSelectedIndex + 1, hits.length - 1);
+      hits.forEach((h, i) => h.style.background = i === zoekSelectedIndex ? 'rgba(59,130,246,0.1)' : '');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      zoekSelectedIndex = Math.max(zoekSelectedIndex - 1, 0);
+      hits.forEach((h, i) => h.style.background = i === zoekSelectedIndex ? 'rgba(59,130,246,0.1)' : '');
+    } else if (e.key === 'Enter' && zoekSelectedIndex >= 0) {
+      const idx = +hits[zoekSelectedIndex].dataset.idx;
+      selectSearchHit(idx);
+    } else if (e.key === 'Escape') {
+      hideSearchResults();
+    }
+  }
+
+  function hideSearchResults() {
+    document.getElementById('search-results').style.display = 'none';
+    zoekSelectedIndex = -1;
+  }
+
+  // Sluit zoekresultaten bij klik buiten
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#global-search') && !e.target.closest('#search-results')) {
+      hideSearchResults();
+    }
+  });
+
+
+</script>
+</body>
+</html>
